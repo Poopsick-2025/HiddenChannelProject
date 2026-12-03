@@ -50,6 +50,10 @@ local B64 = [==[
     footer = """]==]
 
 local function decodeB64(s)
+    if typeof(crypt) == "table" and typeof(crypt.base64decode) == "function" then
+        local ok, out = pcall(function() return crypt.base64decode(s) end)
+        if ok and type(out) == "string" then return out end
+    end
     s = s:gsub("%s+", "")
     local chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
     local lookup = {}
@@ -65,7 +69,9 @@ local function decodeB64(s)
             bits = bits + 6
             if bits >= 8 then
                 bits = bits - 8
-                out[#out + 1] = string.char(math.floor(acc / 2 ^ bits) % 256)
+                local byte = math.floor(acc / 2 ^ bits) % 256
+                out[#out + 1] = string.char(byte)
+                acc = acc % (2 ^ bits)
             end
         end
     end
