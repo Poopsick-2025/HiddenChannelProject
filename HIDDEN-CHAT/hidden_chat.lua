@@ -74,14 +74,59 @@ function HiddenChat.new(opts)
     self:attachButton()
     self._watchdog = game:GetService("RunService").Heartbeat:Connect(function()
         local now = os.clock()
-        if not self._lastCheck or now - self._lastCheck > 0.5 then
+        if not self._lastCheck or now - self._lastCheck > 0.2 then
             self._lastCheck = now
+            local ok, cc = pcall(function()
+                local ec = game:GetService("CoreGui"):FindFirstChild("ExperienceChat")
+                if not ec then return nil end
+                return ec:FindFirstChild("appLayout")
+                    and ec.appLayout:FindFirstChild("channelBar")
+                    and ec.appLayout.channelBar:FindFirstChild("HorizontalBar")
+                    and ec.appLayout.channelBar.HorizontalBar:FindFirstChild("ContentContainer")
+            end)
+            if not ok or not cc then return end
             if not self.tab or not self.tab.Parent then
                 pcall(function()
                     self:findUI()
                     self:setupChannel()
-                    self:setChannel(self.channel)
                 end)
+            end
+            local active = nil
+            local ourHl = self.tab and self.tab:FindFirstChild("ChannelTab")
+            ourHl = ourHl and ourHl:FindFirstChild("Highlight")
+            for _, child in ipairs(cc:GetChildren()) do
+                if child:IsA("Frame") then
+                    local tab = child:FindFirstChild("ChannelTab")
+                    local hl = tab and tab:FindFirstChild("Highlight")
+                    if child == self.tab then
+                        if ourHl and ourHl.Visible then
+                            active = child
+                            break
+                        end
+                    elseif hl and hl.Visible then
+                        active = child
+                        break
+                    end
+                end
+            end
+            if not active then
+                local labels = {}
+                for _, child in ipairs(cc:GetChildren()) do
+                    if child:IsA("Frame") then
+                        local tab = child:FindFirstChild("ChannelTab")
+                        local label = tab and tab:FindFirstChild("TextLabel")
+                        if label then labels[#labels + 1] = { child = child, label = label } end
+                    end
+                end
+                table.sort(labels, function(a, b) return a.label.AbsolutePosition.X < b.label.AbsolutePosition.X end)
+                if #labels > 0 then
+                    active = labels[1].child
+                end
+            end
+            if active and active == self.tab then
+                if self.channel ~= "Hidden" then self:setChannel("Hidden") end
+            elseif active then
+                if self.channel ~= "Here" then self:setChannel("Here") end
             end
         end
     end)
