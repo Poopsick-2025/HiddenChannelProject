@@ -1,20 +1,35 @@
 # HiddenChannelProject
 
-Hidden Roblox communication channels: TTS / WebSocket / AnimationSpeed.
+Hidden Roblox communication channels: TTS / WebSocket / Open Rooms / AnimationSpeed.
 
 Made with AI. Credits of Idea: Farhat.
+Discord: agent6660 (ID 1156654667095363595).
 
-- Discord username: agent6660
-- Discord user ID: 1156654667095363595
-
-## Run
+## Single-file bundle (no Python, no local server)
 
 ```lua
-loadstring(game:HttpGet("https://raw.githubusercontent.com/Poopsick-2025/HiddenChannelProject/main/fastscript.luau"))()
+loadstring(game:HttpGet("https://raw.githubusercontent.com/Poopsick-2025/HiddenChannelProject/main/dist/hiddenchat_bundle.luau"))()
 ```
 
-Requires the local WS server (`server/ws_server.py`) at `ws://127.0.0.1:8767`.
+The bundle embeds all modules and connects to the public Open Rooms WSS relay.
+
+Optional config before loading:
+
+```lua
+getgenv().HiddenChannel_Config = {
+  Scope = "job", -- "job" | "global" | "custom"
+  Namespace = nil,
+  Slug = nil,
+  Relay = "wss://relay.open-rooms.dev/rooms/",
+  Secret = nil,
+  TTL = 86400,
+}
+```
+
+## Rebuild
+
+`python compile.py` → `dist/hiddenchat_bundle.luau`.
 
 ## License
 
-MIT — public, modifiable, forkable. See LICENSE.
+MIT — public, modifiable, forkable.
