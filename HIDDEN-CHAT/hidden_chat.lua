@@ -91,6 +91,13 @@ function HiddenChat.new(opts)
                     self:setupChannel()
                 end)
             end
+            if not self.hiddenSend or not self.hiddenSend.Parent
+                or not self.hiddenInput or not self.hiddenInput.Parent then
+                self.hiddenSend = nil
+                self.hiddenInput = nil
+                self._attachBound = false
+                pcall(function() self:attachButton() end)
+            end
             local active = nil
             local ourHl = self.tab and self.tab:FindFirstChild("ChannelTab")
             ourHl = ourHl and ourHl:FindFirstChild("Highlight")
@@ -863,18 +870,13 @@ function HiddenChat:setChannel(name)
     end
     local attach = row and row:FindFirstChild("HiddenChatAttach")
     if attach then
-        attach.Parent = row
         attach.Visible = isTTS
-        pcall(function()
-            attach.Position = UDim2.new(1, -68, 0, 6)
-        end)
     end
-    if self.hiddenSend and row then
-        self.hiddenSend.Parent = row
-        self.hiddenSend.Position = UDim2.new(1, -90, 0, 6)
+    if self.hiddenSend then
+        self.hiddenSend.Visible = isTTS
     end
-    if self.hiddenInput and row then
-        self.hiddenInput.Parent = row
+    if self.hiddenInput then
+        self.hiddenInput.Visible = isTTS
     end
     if self.ownHighlight then
         self.ownHighlight.Visible = isTTS
