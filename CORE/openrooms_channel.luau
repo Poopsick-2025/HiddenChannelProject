@@ -135,6 +135,24 @@ function OpenRooms:echo(data)
     return self:send("ECHO:" .. tostring(data))
 end
 
+function OpenRooms:sendZip(id, data)
+    local Z = getgenv().ZIP_MODULE
+    local C = getgenv().CHUNK_MODULE
+    if not Z or not C then
+        return nil, "zip_modules_missing"
+    end
+    local packed = Z.pack(data)
+    local chunks = C.split(packed, 180)
+    local sent = 0
+    for _, ch in ipairs(chunks) do
+        local payload = "Z\0" .. tostring(id) .. "\0" .. tostring(ch.idx) .. "\0"
+            .. tostring(ch.total) .. "\0" .. ch.method .. "\0" .. ch.data
+        local ok = self:send(payload)
+        if ok then sent = sent + 1 end
+    end
+    return sent == #chunks, sent
+end
+
 function OpenRooms:listen(kind, cb)
     self.listeners[kind] = self.listeners[kind] or {}
     self.listeners[kind][#self.listeners[kind] + 1] = cb
@@ -187,7 +205,11 @@ function OpenRooms:onZipFrame(payload)
     end
     local joined = table.concat(buf.chunks)
     self.zipBuffers[id] = nil
-    if self.onZip then self.onZip(id, joined) end
+    local C = getgenv().CHUNK_MODULE
+    local Z = getgenv().ZIP_MODULE
+    local packed = C and C.assemble and C.assemble(buf.chunks) or joined
+    local out = Z and Z.unpack and Z.unpack(packed) or packed
+    if self.onZip then self.onZip(id, out) end
 end
 
 return OpenRooms

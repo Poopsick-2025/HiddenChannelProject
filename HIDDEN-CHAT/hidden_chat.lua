@@ -58,6 +58,8 @@ function HiddenChat.new(opts)
     self.lastSource = {}
     self.seen = {}
     self.lastText = {}
+    getgenv()["ttsScrollView"] = getgenv()["ttsScrollView"] or {}
+    self.log = getgenv()["ttsScrollView"]
     if self.anim then
         local ok, conn = pcall(function() return self.anim:connect() end)
         if ok and conn then
@@ -72,6 +74,16 @@ function HiddenChat.new(opts)
     self:findUI()
     self:setupChannel()
     self:attachButton()
+    if #self.log > 0 then
+        task.defer(function()
+            local from = math.max(1, #self.log - 49)
+            for i = from, #self.log do
+                local e = self.log[i]
+                pcall(function() self:postMessage(e.sender, e.text) end)
+                print("[HiddenChat LOG] " .. tostring(e.sender) .. ": " .. tostring(e.text))
+            end
+        end)
+    end
     self._watchdog = game:GetService("RunService").Heartbeat:Connect(function()
         local now = os.clock()
         if not self._lastCheck or now - self._lastCheck > 0.2 then
@@ -271,8 +283,8 @@ function HiddenChat:attachButton()
         if not label or not nativeLabel then return end
         local function apply()
             pcall(function()
-                label.TextTransparency = nativeLabel.TextTransparency
-                label.TextStrokeTransparency = nativeLabel.TextStrokeTransparency
+                label.TextTransparency = (nativeLabel.TextTransparency >= 0.99 and 0 or nativeLabel.TextTransparency)
+                label.TextStrokeTransparency = (nativeLabel.TextStrokeTransparency >= 0.99 and 0.7 or nativeLabel.TextStrokeTransparency)
             end)
         end
         apply()
@@ -419,7 +431,7 @@ function HiddenChat:attachFile(path)
     local strips = table.concat(spec.strips or {}, "|")
     local name = game:GetService("Players").LocalPlayer.Name
     local serialized = header .. "\0" .. strips
-    self:postMessage(name, "[image zip] " .. tostring(spec.width or 0) .. "x" .. tostring(spec.height or 0))
+    pcall(function() self:onImage(name .. "\0" .. serialized) end)
     return self.ws:sendZip("img_" .. name, serialized)
 end
 
@@ -588,7 +600,7 @@ function HiddenChat:findUI()
     end
     local list = Instance.new("UIListLayout")
     list.Name = "MessageLayout"
-    list.Padding = UDim.new(0, 6)
+    list.Padding = UDim.new(0, 2)
     list.SortOrder = Enum.SortOrder.LayoutOrder
     list.Parent = tts
     self.listLayout = list
@@ -697,8 +709,8 @@ function HiddenChat:setupChannel()
     if l0 and refLabel then
         local function syncTab()
             pcall(function()
-                l0.TextTransparency = refLabel.TextTransparency
-                l0.TextStrokeTransparency = refLabel.TextStrokeTransparency
+                l0.TextTransparency = (refLabel.TextTransparency >= 0.99 and 0 or refLabel.TextTransparency)
+                l0.TextStrokeTransparency = (refLabel.TextStrokeTransparency >= 0.99 and 0.7 or refLabel.TextStrokeTransparency)
             end)
         end
         syncTab()
@@ -923,13 +935,13 @@ function HiddenChat:postMessage(sender, text, color)
     if body then
         body.RichText = true
         body.Font = Enum.Font.Gotham
-        body.TextSize = 14
+        body.TextSize = 13
         body.TextWrapped = true
         body.TextXAlignment = Enum.TextXAlignment.Left
         body.TextYAlignment = Enum.TextYAlignment.Top
         body.TextColor3 = Color3.fromRGB(235, 235, 240)
         body.BackgroundTransparency = 1
-        body.LineHeight = 1.2
+        body.LineHeight = 1.0
         body.TextStrokeTransparency = 0.7
         body.Text = line
         body.Position = UDim2.new(0, 6, 0, 0)
@@ -943,13 +955,28 @@ function HiddenChat:postMessage(sender, text, color)
         end)
     end
     local full = tostring(sender) .. ": " .. tostring(text)
-    local wrapped = math.max(1, math.ceil((#full * 8) / math.max(1, (self.scrollView and self.scrollView.AbsoluteSize.X or 260) - 16)))
-    clone.Size = UDim2.new(1, 0, 0, math.max(28, 18 * wrapped + 10))
+    local wrapped = math.max(1, math.ceil((#full * 7) / math.max(1, (self.scrollView and self.scrollView.AbsoluteSize.X or 260) - 14)))
+    local height = 16 * wrapped + 2
+    clone.Size = UDim2.new(1, 0, 0, height)
     clone.Parent = self.scrollView
     if body then
-        body.Size = UDim2.new(1, -12, 0, math.max(18, 18 * wrapped))
+        body.Size = UDim2.new(1, -12, 0, 16 * wrapped)
     end
     self.scrollView.CanvasPosition = Vector2.new(0, self.scrollView.AbsoluteCanvasSize.Y + 500)
+    if #self.log >= 200 then table.remove(self.log, 1) end
+    self.log[#self.log + 1] = { sender = tostring(sender), text = tostring(text), ts = os.time() }
+    local q = getgenv().queueonteleport or queue_on_teleport or (syn and syn.queue_on_teleport)
+    if q and not self._teleportQueued then
+        self._teleportQueued = true
+        pcall(q, 'getgenv()["ttsScrollView"] = ' .. (function()
+            local parts = {}
+            for i = math.max(1, #self.log - 49), #self.log do
+                local e = self.log[i]
+                parts[#parts+1] = '{sender=' .. string.format('%q', e.sender) .. ',text=' .. string.format('%q', e.text) .. ',ts=' .. tostring(e.ts) .. '}'
+            end
+            return '{' .. table.concat(parts, ',') .. '}'
+        end)())
+    end
     return true, clone
 end
 function HiddenChat:onMessage(payload, source, player)

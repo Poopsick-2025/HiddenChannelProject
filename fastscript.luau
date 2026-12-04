@@ -1,5 +1,6 @@
 --!nocheck
-getgenv()["HiddenChannel_WS"] = getgenv()["HiddenChannel_WS"] or "ws://127.0.0.1:8767"
+local cfg = getgenv().HiddenChannel_Config or {}
+getgenv()["ttsScrollView"] = getgenv()["ttsScrollView"] or {}
 
 local function load(path)
     local source = game:HttpGet("http://127.0.0.1:8767/" .. path, false)
@@ -14,17 +15,42 @@ local function load(path)
 end
 
 local ENV = load("HiddenChannelProject/CORE/ENV.luau")
-local WS = load("HiddenChannelProject/CORE/ws_channel.luau")
+getgenv().ZIP_MODULE = load("HiddenChannelProject/CORE/zip_codec.luau")
+getgenv().CHUNK_MODULE = load("HiddenChannelProject/CORE/chunker.luau")
+
+local channel
+if cfg.Mode == "local" then
+    local WS = load("HiddenChannelProject/CORE/ws_channel.luau")
+    channel = WS.new({ url = getgenv()["HiddenChannel_WS"] or "ws://127.0.0.1:8767" })
+else
+    local OR = load("HiddenChannelProject/CORE/openrooms_channel.luau")
+    local scope = cfg.Scope or "job"
+    local namespace = cfg.Namespace
+    if not namespace then
+        local suffix = tostring(game.JobId):lower():gsub("[^a-z0-9-]", "")
+        if scope == "global" then
+            namespace = "hiddenchannel-global"
+        else
+            namespace = "hc-" .. tostring(game.PlaceId) .. "-" .. suffix
+        end
+    end
+    channel = OR.new({
+        namespace = namespace,
+        relay = cfg.Relay,
+        slug = cfg.Slug or game:GetService("Players").LocalPlayer.Name,
+        secret = cfg.Secret or getgenv().HiddenChannel_Secret,
+        ttl = cfg.TTL or 86400,
+    })
+end
+
 local H = load("HiddenChannelProject/HIDDEN-CHAT/hidden_chat.lua")
 local A = load("HiddenChannelProject/AnimDATA/anim_channel.luau")
-
-local ws = WS.new({ url = getgenv()["HiddenChannel_WS"] })
 local chat = H.new({
-    ws = ws,
+    ws = channel,
     anim = A.new({ delay = 0.1 }),
 })
 
-ws:start()
+channel:start()
 getgenv().HiddenChatInstance = chat
-getgenv().HiddenChannelWS = ws
+getgenv().HiddenChannelWS = channel
 return chat
