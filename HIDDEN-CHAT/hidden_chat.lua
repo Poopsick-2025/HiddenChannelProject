@@ -60,7 +60,13 @@ function HiddenChat.new(opts)
     self.lastText = {}
     getgenv()["ttsScrollView"] = getgenv()["ttsScrollView"] or {}
     self.log = getgenv()["ttsScrollView"]
-    self.settings = { compact = true, images = true, syncLogs = true }
+    local saved = getgenv()["HiddenChannel_Settings"] or {}
+    self.settings = {
+        compact = saved.compact ~= false,
+        images = saved.images ~= false,
+        syncLogs = saved.syncLogs ~= false,
+        safeMode = saved.safeMode == true,
+    }
     if self.anim then
         local ok, conn = pcall(function() return self.anim:connect() end)
         if ok and conn then
@@ -218,7 +224,7 @@ function HiddenChat:attachButton()
     end
     if group then
         local function follow()
-            btn.BackgroundTransparency = group.BackgroundTransparency
+            btn.BackgroundTransparency = math.min(group.BackgroundTransparency, 0.6)
             btn.BackgroundColor3 = group.BackgroundColor3
             btn.Position = UDim2.new(1, -68, 0, 6)
         end
@@ -300,6 +306,38 @@ function HiddenChat:attachButton()
     followText(btn, nativeText)
     followText(box, nativeText)
     followText(sendBtn, nativeText)
+    local function syncFade()
+        local app = self.root and self.root:FindFirstChild("appLayout")
+        local win = app and app:FindFirstChild("chatWindow")
+        local fade = win and win.BackgroundTransparency or 0.3
+        local asleep = fade >= 0.95
+        for _, e in ipairs({ btn, box, sendBtn }) do
+            if e then
+                pcall(function()
+                    e.TextTransparency = asleep and 1 or 0
+                    e.TextStrokeTransparency = asleep and 1 or 0.7
+                end)
+            end
+        end
+        if self.ownHighlight then
+            pcall(function() self.ownHighlight.BackgroundTransparency = asleep and 1 or 0 end)
+        end
+        local tl = self.tab and self.tab:FindFirstChild("ChannelTab")
+        tl = tl and tl:FindFirstChild("TextLabel")
+        if tl then
+            pcall(function() tl.TextTransparency = asleep and 1 or 0 end)
+        end
+        if self.scrollView then
+            pcall(function() self.scrollView.BackgroundTransparency = math.max(0.1, math.min(1, fade + 0.1)) end)
+        end
+    end
+    syncFade()
+    local win = self.root and self.root:FindFirstChild("appLayout") and self.root.appLayout:FindFirstChild("chatWindow")
+    if win and win ~= self._fadeWin then
+        self._fadeWin = win
+        win:GetPropertyChangedSignal("BackgroundTransparency"):Connect(syncFade)
+    end
+    self._syncFade = syncFade
     if group then
         local native = nil
         for _, c in ipairs(group:GetDescendants()) do
@@ -362,8 +400,8 @@ function HiddenChat:attachButton()
     end)
     if group then
         local function followSend()
-            sendBtn.BackgroundTransparency = group.BackgroundTransparency
-            sendBtn.BackgroundColor3 = group.BackgroundColor3
+            sendBtn.BackgroundTransparency = math.min(group.BackgroundTransparency, 0.4)
+            sendBtn.BackgroundColor3 = Color3.fromRGB(0, 120, 215)
         end
         pcall(followSend)
         group:GetPropertyChangedSignal("BackgroundTransparency"):Connect(followSend)
@@ -489,6 +527,20 @@ function HiddenChat:renderImageUrl(name, url)
     img.ScaleType = Enum.ScaleType.Fit
     pcall(function() img.ImageContent = Content.fromObject(editable) end)
     img.Parent = frame
+    local preview = Instance.new("TextButton")
+    preview.Name = "Preview"
+    preview.Size = UDim2.fromOffset(56, 18)
+    preview.Position = UDim2.fromOffset(8 + img.Size.X.Offset + 6, 20 + math.max(0, (img.Size.Y.Offset - 18) / 2))
+    preview.BackgroundColor3 = Color3.fromRGB(0, 120, 215)
+    preview.BorderSizePixel = 0
+    preview.Text = "Preview"
+    preview.TextColor3 = Color3.new(1, 1, 1)
+    preview.Font = Enum.Font.GothamBold
+    preview.TextSize = 11
+    preview.Parent = frame
+    preview.Activated:Connect(function()
+        self:openImagePreview(editable, w, h)
+    end)
     frame.Size = UDim2.new(1, 0, 0, 26 + img.Size.Y.Offset)
     self.scrollView.CanvasPosition = Vector2.new(0, self.scrollView.AbsoluteCanvasSize.Y + 500)
     return frame
@@ -567,8 +619,97 @@ function HiddenChat:onImage(payload)
     img.ScaleType = Enum.ScaleType.Fit
     pcall(function() img.ImageContent = Content.fromObject(editable) end)
     img.Parent = frame
+    local preview = Instance.new("TextButton")
+    preview.Name = "Preview"
+    preview.Size = UDim2.fromOffset(56, 18)
+    preview.Position = UDim2.fromOffset(8 + img.Size.X.Offset + 6, 20 + math.max(0, (img.Size.Y.Offset - 18) / 2))
+    preview.BackgroundColor3 = Color3.fromRGB(0, 120, 215)
+    preview.BorderSizePixel = 0
+    preview.Text = "Preview"
+    preview.TextColor3 = Color3.new(1, 1, 1)
+    preview.Font = Enum.Font.GothamBold
+    preview.TextSize = 11
+    preview.Parent = frame
+    preview.Activated:Connect(function()
+        self:openImagePreview(editable, w, h)
+    end)
     frame.Size = UDim2.new(1, 0, 0, 26 + img.Size.Y.Offset)
     self.scrollView.CanvasPosition = Vector2.new(0, self.scrollView.AbsoluteCanvasSize.Y + 500)
+end
+function HiddenChat:openImagePreview(editable, w, h)
+    local app = self.root and self.root:FindFirstChild("appLayout") or game:GetService("CoreGui")
+    local old = app:FindFirstChild("HiddenImagePreview")
+    if old then
+        old:Destroy()
+    end
+    local win = Instance.new("Frame")
+    win.Name = "HiddenImagePreview"
+    win.Size = UDim2.fromOffset(420, 470)
+    win.Position = UDim2.new(0.5, -210, 0.5, -235)
+    win.BackgroundColor3 = Color3.fromRGB(24, 24, 28)
+    win.BorderSizePixel = 1
+    win.BorderColor3 = Color3.fromRGB(60, 60, 70)
+    win.Parent = app
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 8)
+    corner.Parent = win
+    local bar = Instance.new("Frame")
+    bar.Name = "Bar"
+    bar.Size = UDim2.new(1, 0, 0, 26)
+    bar.BackgroundColor3 = Color3.fromRGB(40, 40, 48)
+    bar.BorderSizePixel = 0
+    bar.Parent = win
+    local title = Instance.new("TextLabel")
+    title.Size = UDim2.new(1, -40, 1, 0)
+    title.Position = UDim2.fromOffset(10, 0)
+    title.BackgroundTransparency = 1
+    title.Text = "Image Preview " .. tostring(w) .. "x" .. tostring(h)
+    title.TextColor3 = Color3.fromRGB(220, 220, 230)
+    title.Font = Enum.Font.GothamBold
+    title.TextSize = 13
+    title.TextXAlignment = Enum.TextXAlignment.Left
+    title.Parent = bar
+    local close = Instance.new("TextButton")
+    close.Size = UDim2.fromOffset(22, 20)
+    close.Position = UDim2.new(1, -26, 0, 3)
+    close.BackgroundColor3 = Color3.fromRGB(200, 48, 48)
+    close.Text = "X"
+    close.TextColor3 = Color3.new(1, 1, 1)
+    close.Font = Enum.Font.GothamBold
+    close.TextSize = 12
+    close.BorderSizePixel = 0
+    close.Parent = bar
+    close.Activated:Connect(function()
+        win:Destroy()
+    end)
+    local img = Instance.new("ImageLabel")
+    img.Name = "BigImage"
+    img.Size = UDim2.new(1, -20, 1, -46)
+    img.Position = UDim2.fromOffset(10, 32)
+    img.BackgroundTransparency = 1
+    img.ScaleType = Enum.ScaleType.Fit
+    pcall(function() img.ImageContent = Content.fromObject(editable) end)
+    img.Parent = win
+    local dragging, start, origin = false, nil, nil
+    bar.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            start = input.Position
+            origin = win.Position
+            input.Changed:Connect(function()
+                if input.UserInputState == Enum.UserInputState.End then
+                    dragging = false
+                end
+            end)
+        end
+    end)
+    bar.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            local delta = input.Position - start
+            win.Position = UDim2.new(origin.X.Scale, origin.X.Offset + delta.X, origin.Y.Scale, origin.Y.Offset + delta.Y)
+        end
+    end)
+    return win
 end
 function HiddenChat:findUI()
     local ok, ec = pcall(function()
@@ -612,6 +753,9 @@ function HiddenChat:findUI()
         tts.ScrollBarThickness = 6
         tts.ScrollBarImageColor3 = Color3.fromRGB(80, 80, 88)
         tts.ScrollBarImageTransparency = 0.1
+        tts.BackgroundColor3 = Color3.fromRGB(30, 30, 33)
+        tts.BackgroundTransparency = 0.1
+        tts.BorderSizePixel = 0
     end)
     self.scrollView = tts
 
@@ -862,7 +1006,12 @@ function HiddenChat:ensureMenu(top, dots)
                 self.menuDrop.Visible = not self.menuDrop.Visible
             end
         end)
-        for _, name in ipairs({ "Settings", "Report" }) do
+        local oldReport = drop:FindFirstChild("Report")
+        if oldReport then
+            oldReport:Destroy()
+        end
+        pcall(function() drop.Size = UDim2.fromOffset(130, 34) end)
+        for _, name in ipairs({ "Settings" }) do
             local item = drop:FindFirstChild(name)
             if not item then
                 item = Instance.new("TextButton")
@@ -879,25 +1028,18 @@ function HiddenChat:ensureMenu(top, dots)
                 corner.CornerRadius = UDim.new(0, 5)
                 corner.Parent = item
             end
-            if name == "Report" then
-                item.Activated:Connect(function()
-                    if dots then
-                        pcall(function() firesignal(dots.Activated) end)
-                    end
-                    if self.menuDrop then
-                        self.menuDrop.Visible = false
-                    end
-                end)
-            else
-                item.Activated:Connect(function()
-                    self:toggleSetting("compact")
-                    if self.menuDrop then
-                        self.menuDrop.Visible = false
-                    end
-                end)
-            end
+            item.Activated:Connect(function()
+                self:openSettings()
+                if self.menuDrop then
+                    self.menuDrop.Visible = false
+                end
+            end)
         end
     end
+end
+
+function HiddenChat:saveSettings()
+    getgenv()["HiddenChannel_Settings"] = self.settings
 end
 
 function HiddenChat:toggleSetting(key)
@@ -905,7 +1047,151 @@ function HiddenChat:toggleSetting(key)
         return
     end
     self.settings[key] = not self.settings[key]
-    self:postMessage("System", "[settings] " .. tostring(key) .. " = " .. tostring(self.settings[key]))
+    self:saveSettings()
+    if self.settingsPanel then
+        self:refreshSettings()
+    end
+    if key == "compact" then
+        for _, msg in ipairs(self.scrollView:GetChildren()) do
+            local tm = msg:FindFirstChild("TextMessage")
+            local body = tm and tm:FindFirstChild("BodyText")
+            if body then
+                body.TextSize = self.settings.compact and 13 or 14
+            end
+        end
+    end
+end
+
+local SETTING_DEFS = {
+    { key = "compact", label = "Compact" },
+    { key = "images", label = "Show Images" },
+    { key = "safeMode", label = "Safe Mode" },
+}
+
+function HiddenChat:openSettings()
+    local app = self.root and self.root:FindFirstChild("appLayout")
+    if not app then
+        return
+    end
+    local old = app:FindFirstChild("HiddenSettings")
+    if old then
+        old:Destroy()
+    end
+    local panel = Instance.new("Frame")
+    panel.Name = "HiddenSettings"
+    panel.Size = UDim2.fromOffset(210, 130)
+    panel.Position = UDim2.new(1, -220, 0, 40)
+    panel.BackgroundColor3 = Color3.fromRGB(28, 28, 32)
+    panel.BorderSizePixel = 1
+    panel.BorderColor3 = Color3.fromRGB(60, 60, 70)
+    panel.Parent = app
+    local corner = Instance.new("UICorner")
+    corner.CornerRadius = UDim.new(0, 8)
+    corner.Parent = panel
+    local title = Instance.new("TextLabel")
+    title.Size = UDim2.new(1, -30, 0, 20)
+    title.Position = UDim2.fromOffset(8, 2)
+    title.BackgroundTransparency = 1
+    title.Text = "Settings"
+    title.TextColor3 = Color3.fromRGB(234, 234, 240)
+    title.Font = Enum.Font.GothamBold
+    title.TextSize = 12
+    title.TextXAlignment = Enum.TextXAlignment.Left
+    title.Parent = panel
+    local close = Instance.new("TextButton")
+    close.Size = UDim2.fromOffset(20, 18)
+    close.Position = UDim2.new(1, -24, 0, 3)
+    close.BackgroundColor3 = Color3.fromRGB(45, 45, 52)
+    close.Text = "X"
+    close.TextColor3 = Color3.fromRGB(234, 234, 240)
+    close.Font = Enum.Font.GothamBold
+    close.TextSize = 11
+    close.BorderSizePixel = 0
+    close.Parent = panel
+    close.Activated:Connect(function()
+        self.settingsPanel = nil
+        panel:Destroy()
+    end)
+    local rows = Instance.new("Frame")
+    rows.Name = "Rows"
+    rows.Size = UDim2.new(1, -12, 1, -28)
+    rows.Position = UDim2.fromOffset(6, 24)
+    rows.BackgroundTransparency = 1
+    rows.Parent = panel
+    local layout = Instance.new("UIListLayout")
+    layout.Padding = UDim.new(0, 3)
+    layout.Parent = rows
+    self.settingsPanel = panel
+    self:refreshSettings()
+end
+
+function HiddenChat:refreshSettings()
+    local panel = self.settingsPanel
+    if not panel then
+        return
+    end
+    local rows = panel:FindFirstChild("Rows")
+    if not rows then
+        return
+    end
+    for _, child in ipairs(rows:GetChildren()) do
+        if child:IsA("TextButton") then
+            child:Destroy()
+        end
+    end
+    for _, def in ipairs(SETTING_DEFS) do
+        local on = self.settings[def.key] == true
+        local item = Instance.new("TextButton")
+        item.Name = def.key
+        item.Size = UDim2.new(1, 0, 0, 26)
+        item.BackgroundColor3 = on and Color3.fromRGB(40, 70, 50) or Color3.fromRGB(40, 40, 46)
+        item.BorderSizePixel = 0
+        item.Text = (on and "[x] " or "[ ] ") .. def.label
+        item.TextColor3 = Color3.fromRGB(234, 234, 240)
+        item.Font = Enum.Font.Gotham
+        item.TextSize = 12
+        item.TextXAlignment = Enum.TextXAlignment.Left
+        item.Parent = rows
+        local corner = Instance.new("UICorner")
+        corner.CornerRadius = UDim.new(0, 5)
+        corner.Parent = item
+        item.Activated:Connect(function()
+            self:toggleSetting(def.key)
+        end)
+    end
+end
+
+local FILTER_WORDS = {
+    "fuck", "shit", "bitch", "asshole", "cunt", "dick", "pussy",
+    "бля", "хуй", "пизд", "ебан", "ебат", "сука", "пидор",
+}
+
+local function ireplace(text, word, repl)
+    local lower = text:lower()
+    local target = word:lower()
+    local pos = 1
+    local parts = {}
+    while true do
+        local s, e = lower:find(target, pos, true)
+        if not s then
+            break
+        end
+        parts[#parts + 1] = text:sub(pos, s - 1) .. repl
+        pos = e + 1
+    end
+    parts[#parts + 1] = text:sub(pos)
+    return table.concat(parts)
+end
+
+function HiddenChat:filterText(text)
+    if not self.settings or not self.settings.safeMode then
+        return text
+    end
+    local out = tostring(text)
+    for _, word in ipairs(FILTER_WORDS) do
+        out = ireplace(out, word, string.rep("*", #word))
+    end
+    return out
 end
 
 function HiddenChat:setChannel(name)
@@ -1052,7 +1338,7 @@ function HiddenChat:postMessage(sender, text, color)
         body.BackgroundTransparency = 1
         body.LineHeight = 1.0
         body.TextStrokeTransparency = 0.7
-        body.Text = line
+        body.Text = self:filterText(line)
         body.Position = UDim2.new(0, 6, 0, 0)
     end
     if prefix then
