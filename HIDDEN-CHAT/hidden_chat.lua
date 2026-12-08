@@ -60,6 +60,7 @@ function HiddenChat.new(opts)
     self.lastText = {}
     getgenv()["ttsScrollView"] = getgenv()["ttsScrollView"] or {}
     self.log = getgenv()["ttsScrollView"]
+    self.settings = { compact = true, images = true, syncLogs = true }
     if self.anim then
         local ok, conn = pcall(function() return self.anim:connect() end)
         if ok and conn then
@@ -494,6 +495,9 @@ function HiddenChat:renderImageUrl(name, url)
 end
 local Hex = loadM("HEX_SRC", "HiddenChannelProject/MICUP-TTS/hex.luau")
 function HiddenChat:onImage(payload)
+    if self.settings and self.settings.images == false then
+        return
+    end
     if type(payload) ~= "string" then
         return
     end
@@ -800,6 +804,110 @@ function HiddenChat:setupChannel()
     end
 end
 
+function HiddenChat:ensureMenu(top, dots)
+    if not top then
+        return
+    end
+    local btn = top:FindFirstChild("HiddenChatMenu")
+    if not btn then
+        btn = Instance.new("TextButton")
+        btn.Name = "HiddenChatMenu"
+        btn.Size = UDim2.fromOffset(28, 24)
+        btn.Position = UDim2.new(1, -32, 0, 2)
+        btn.BackgroundColor3 = Color3.fromRGB(45, 45, 52)
+        btn.BackgroundTransparency = 0.3
+        btn.BorderSizePixel = 0
+        btn.Text = "..."
+        btn.TextColor3 = Color3.fromRGB(234, 234, 240)
+        btn.Font = Enum.Font.GothamBold
+        btn.TextSize = 14
+        btn.Parent = top
+        local corner = Instance.new("UICorner")
+        corner.CornerRadius = UDim.new(0, 6)
+        corner.Parent = btn
+    end
+    self.menuBtn = btn
+    btn.Visible = (self.channel == "Hidden") or (self.channel == "TTS")
+
+    local drop = top:FindFirstChild("HiddenChatMenuDrop")
+    if not drop then
+        drop = Instance.new("Frame")
+        drop.Name = "HiddenChatMenuDrop"
+        drop.Size = UDim2.fromOffset(130, 64)
+        drop.Position = UDim2.new(1, -134, 0, 30)
+        drop.BackgroundColor3 = Color3.fromRGB(28, 28, 32)
+        drop.BorderSizePixel = 1
+        drop.BorderColor3 = Color3.fromRGB(60, 60, 70)
+        drop.Visible = false
+        drop.Parent = top
+        local corner = Instance.new("UICorner")
+        corner.CornerRadius = UDim.new(0, 8)
+        corner.Parent = drop
+        local layout = Instance.new("UIListLayout")
+        layout.Padding = UDim.new(0, 2)
+        layout.Parent = drop
+        local pad = Instance.new("UIPadding")
+        pad.PaddingTop = UDim.new(0, 4)
+        pad.PaddingBottom = UDim.new(0, 4)
+        pad.PaddingLeft = UDim.new(0, 4)
+        pad.PaddingRight = UDim.new(0, 4)
+        pad.Parent = drop
+    end
+    self.menuDrop = drop
+
+    if not self._menuBound then
+        self._menuBound = true
+        btn.Activated:Connect(function()
+            if self.menuDrop then
+                self.menuDrop.Visible = not self.menuDrop.Visible
+            end
+        end)
+        for _, name in ipairs({ "Settings", "Report" }) do
+            local item = drop:FindFirstChild(name)
+            if not item then
+                item = Instance.new("TextButton")
+                item.Name = name
+                item.Size = UDim2.new(1, 0, 0, 26)
+                item.BackgroundColor3 = Color3.fromRGB(40, 40, 46)
+                item.BorderSizePixel = 0
+                item.Text = name
+                item.TextColor3 = Color3.fromRGB(234, 234, 240)
+                item.Font = Enum.Font.Gotham
+                item.TextSize = 12
+                item.Parent = drop
+                local corner = Instance.new("UICorner")
+                corner.CornerRadius = UDim.new(0, 5)
+                corner.Parent = item
+            end
+            if name == "Report" then
+                item.Activated:Connect(function()
+                    if dots then
+                        pcall(function() firesignal(dots.Activated) end)
+                    end
+                    if self.menuDrop then
+                        self.menuDrop.Visible = false
+                    end
+                end)
+            else
+                item.Activated:Connect(function()
+                    self:toggleSetting("compact")
+                    if self.menuDrop then
+                        self.menuDrop.Visible = false
+                    end
+                end)
+            end
+        end
+    end
+end
+
+function HiddenChat:toggleSetting(key)
+    if not self.settings then
+        return
+    end
+    self.settings[key] = not self.settings[key]
+    self:postMessage("System", "[settings] " .. tostring(key) .. " = " .. tostring(self.settings[key]))
+end
+
 function HiddenChat:setChannel(name)
     if not self.tab or not self.tab.Parent then
         self:setupChannel()
@@ -839,6 +947,7 @@ function HiddenChat:setChannel(name)
     if dots then
         dots.Visible = not isTTS
     end
+    pcall(function() self:ensureMenu(top, dots) end)
     if row then
         local fly = row:FindFirstChild("presetFlyOutWrapper")
         if fly then
@@ -935,7 +1044,7 @@ function HiddenChat:postMessage(sender, text, color)
     if body then
         body.RichText = true
         body.Font = Enum.Font.Gotham
-        body.TextSize = 13
+        body.TextSize = (self.settings and self.settings.compact == false) and 14 or 13
         body.TextWrapped = true
         body.TextXAlignment = Enum.TextXAlignment.Left
         body.TextYAlignment = Enum.TextYAlignment.Top

@@ -6,6 +6,7 @@ ROOT = os.path.dirname(os.path.abspath(__file__))
 MODULES = [
     "CORE/ENV.luau",
     "CORE/openrooms_channel.luau",
+    "CORE/chat_bridge.luau",
     "CORE/ws_channel.luau",
     "CORE/zip_codec.luau",
     "CORE/chunker.luau",
