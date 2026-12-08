@@ -525,6 +525,7 @@ function HiddenChat:renderImageUrl(name, url)
     img.Position = UDim2.fromOffset(8, 20)
     img.BackgroundTransparency = 1
     img.ScaleType = Enum.ScaleType.Fit
+    pcall(function() img.ResampleMode = Enum.ResamplerMode.Pixelated end)
     pcall(function() img.ImageContent = Content.fromObject(editable) end)
     img.Parent = frame
     local preview = Instance.new("TextButton")
@@ -617,6 +618,7 @@ function HiddenChat:onImage(payload)
     img.Position = UDim2.fromOffset(8, 20)
     img.BackgroundTransparency = 1
     img.ScaleType = Enum.ScaleType.Fit
+    pcall(function() img.ResampleMode = Enum.ResamplerMode.Pixelated end)
     pcall(function() img.ImageContent = Content.fromObject(editable) end)
     img.Parent = frame
     local preview = Instance.new("TextButton")
@@ -637,7 +639,7 @@ function HiddenChat:onImage(payload)
     self.scrollView.CanvasPosition = Vector2.new(0, self.scrollView.AbsoluteCanvasSize.Y + 500)
 end
 function HiddenChat:openImagePreview(editable, w, h)
-    local app = self.root and self.root:FindFirstChild("appLayout") or game:GetService("CoreGui")
+    local app = self:ensureOverlay() or game:GetService("CoreGui")
     local old = app:FindFirstChild("HiddenImagePreview")
     if old then
         old:Destroy()
@@ -649,6 +651,7 @@ function HiddenChat:openImagePreview(editable, w, h)
     win.BackgroundColor3 = Color3.fromRGB(24, 24, 28)
     win.BorderSizePixel = 1
     win.BorderColor3 = Color3.fromRGB(60, 60, 70)
+    win.ZIndex = 52
     win.Parent = app
     local corner = Instance.new("UICorner")
     corner.CornerRadius = UDim.new(0, 8)
@@ -688,6 +691,7 @@ function HiddenChat:openImagePreview(editable, w, h)
     img.Position = UDim2.fromOffset(10, 32)
     img.BackgroundTransparency = 1
     img.ScaleType = Enum.ScaleType.Fit
+    pcall(function() img.ResampleMode = Enum.ResamplerMode.Pixelated end)
     pcall(function() img.ImageContent = Content.fromObject(editable) end)
     img.Parent = win
     local dragging, start, origin = false, nil, nil
@@ -1068,23 +1072,55 @@ local SETTING_DEFS = {
     { key = "safeMode", label = "Safe Mode" },
 }
 
+function HiddenChat:ensureOverlay()
+    if not self.root then
+        return nil
+    end
+    local app = self.root:FindFirstChild("appLayout")
+    if app then
+        for _, name in ipairs({ "HiddenSettings", "HiddenImagePreview" }) do
+            local stale = app:FindFirstChild(name)
+            if stale then
+                stale:Destroy()
+            end
+        end
+    end
+    local ov = self.root:FindFirstChild("HiddenOverlay")
+    if not ov then
+        ov = Instance.new("Frame")
+        ov.Name = "HiddenOverlay"
+        ov.Size = UDim2.fromScale(1, 1)
+        ov.BackgroundTransparency = 1
+        ov.BorderSizePixel = 0
+        ov.ZIndex = 50
+        ov.Parent = self.root
+    end
+    self.overlay = ov
+    return ov
+end
+
 function HiddenChat:openSettings()
-    local app = self.root and self.root:FindFirstChild("appLayout")
-    if not app then
+    local overlay = self:ensureOverlay()
+    if not overlay then
         return
     end
-    local old = app:FindFirstChild("HiddenSettings")
+    local old = overlay:FindFirstChild("HiddenSettings")
     if old then
         old:Destroy()
     end
+    local app = self.root:FindFirstChild("appLayout")
+    local cw = app and app:FindFirstChild("chatWindow")
+    local px = cw and cw.AbsolutePosition.X or 8
+    local py = cw and cw.AbsolutePosition.Y or 8
     local panel = Instance.new("Frame")
     panel.Name = "HiddenSettings"
     panel.Size = UDim2.fromOffset(210, 130)
-    panel.Position = UDim2.new(1, -220, 0, 40)
+    panel.Position = UDim2.fromOffset(px + 8, py + 30)
+    panel.ZIndex = 51
     panel.BackgroundColor3 = Color3.fromRGB(28, 28, 32)
     panel.BorderSizePixel = 1
     panel.BorderColor3 = Color3.fromRGB(60, 60, 70)
-    panel.Parent = app
+    panel.Parent = overlay
     local corner = Instance.new("UICorner")
     corner.CornerRadius = UDim.new(0, 8)
     corner.Parent = panel
@@ -1284,6 +1320,20 @@ function HiddenChat:setChannel(name)
     end
     if self.hiddenInput then
         self.hiddenInput.Visible = isTTS
+    end
+    if not isTTS then
+        if self.settingsPanel then
+            pcall(function() self.settingsPanel:Destroy() end)
+            self.settingsPanel = nil
+        end
+        local ov = self.root and self.root:FindFirstChild("HiddenOverlay")
+        local win = ov and ov:FindFirstChild("HiddenImagePreview")
+        if win then
+            pcall(function() win:Destroy() end)
+        end
+        if self.menuDrop then
+            self.menuDrop.Visible = false
+        end
     end
     if self.ownHighlight then
         self.ownHighlight.Visible = isTTS
