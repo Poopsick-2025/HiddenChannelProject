@@ -87,7 +87,6 @@ function HiddenChat.new(opts)
             for i = from, #self.log do
                 local e = self.log[i]
                 pcall(function() self:postMessage(e.sender, e.text) end)
-                print("[HiddenChat LOG] " .. tostring(e.sender) .. ": " .. tostring(e.text))
             end
         end)
     end
@@ -335,7 +334,7 @@ function HiddenChat:attachButton()
     local win = self.root and self.root:FindFirstChild("appLayout") and self.root.appLayout:FindFirstChild("chatWindow")
     if win and win ~= self._fadeWin then
         self._fadeWin = win
-        win:GetPropertyChangedSignal("BackgroundTransparency"):Connect(syncFade)
+        self._fadeConn = win:GetPropertyChangedSignal("BackgroundTransparency"):Connect(syncFade)
     end
     self._syncFade = syncFade
     if group then
@@ -732,6 +731,11 @@ function HiddenChat:findUI()
     self.root = ec
     self.nativeScroll = native
 
+    for _, c in ipairs(native.Parent:GetChildren()) do
+        if c.Name == "ttsScrollView" then
+            pcall(function() c:Destroy() end)
+        end
+    end
     local ok3, tts = pcall(function()
         local clone = native:Clone()
         clone.Name = "ttsScrollView"
@@ -1068,6 +1072,43 @@ local SETTING_DEFS = {
     { key = "safeMode", label = "Safe Mode" },
 }
 
+function HiddenChat:destroy()
+    for _, key in ipairs({ "_watchdog", "_ccWatcher", "_fadeConn" }) do
+        local conn = self[key]
+        if conn then
+            pcall(function() conn:Disconnect() end)
+            self[key] = nil
+        end
+    end
+    local app = self.root and self.root:FindFirstChild("appLayout")
+    local row = app and app:FindFirstChild("chatInputRow")
+    if row then
+        for _, name in ipairs({ "HiddenChatAttach", "HiddenChatInput", "HiddenChatSend" }) do
+            local inst = row:FindFirstChild(name)
+            if inst then
+                pcall(function() inst:Destroy() end)
+            end
+        end
+    end
+    if self.settingsPanel then
+        pcall(function() self.settingsPanel:Destroy() end)
+        self.settingsPanel = nil
+    end
+    local ov = self.root and self.root:FindFirstChild("HiddenOverlay")
+    if ov then
+        pcall(function() ov:Destroy() end)
+    end
+    if self.scrollView then
+        pcall(function() self.scrollView:Destroy() end)
+        self.scrollView = nil
+    end
+    if self.ws and self.ws.stop then
+        pcall(function() self.ws:stop() end)
+    end
+    if getgenv().HiddenChatInstance == self then
+        getgenv().HiddenChatInstance = nil
+    end
+end
 function HiddenChat:ensureOverlay()
     if not self.root then
         return nil

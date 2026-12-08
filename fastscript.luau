@@ -43,6 +43,10 @@ else
     })
 end
 
+local oldChat = getgenv().HiddenChatInstance
+if oldChat and oldChat.destroy then
+    pcall(function() oldChat:destroy() end)
+end
 local H = load("HiddenChannelProject/HIDDEN-CHAT/hidden_chat.lua")
 local A = load("HiddenChannelProject/AnimDATA/anim_channel.luau")
 local chat = H.new({
