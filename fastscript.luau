@@ -47,7 +47,16 @@ local oldChat = getgenv().HiddenChatInstance
 if oldChat and oldChat.destroy then
     pcall(function() oldChat:destroy() end)
 end
-local H = load("HiddenChannelProject/HIDDEN-CHAT/hidden_chat.lua")
+if oldChat and oldChat.gui then
+    pcall(function() oldChat.gui:Destroy() end)
+end
+local uiMode = cfg.UI or "custom"
+local H
+if uiMode == "native" then
+    H = load("HiddenChannelProject/HIDDEN-CHAT/hidden_chat.lua")
+else
+    H = load("HiddenChannelProject/HIDDEN-CHAT/custom_chat.lua")
+end
 local A = load("HiddenChannelProject/AnimDATA/anim_channel.luau")
 local chat = H.new({
     ws = channel,

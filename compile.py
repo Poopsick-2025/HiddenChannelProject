@@ -16,6 +16,7 @@ MODULES = [
     "CORE/tts_p2p.luau",
     "AnimDATA/anim_channel.luau",
     "HIDDEN-CHAT/hidden_chat.lua",
+    "HIDDEN-CHAT/custom_chat.lua",
     "HIDDEN-CHAT/file_explorer.luau",
     "MICUP-TTS/hex.luau",
     "MICUP-TTS/image_viewer.luau",
