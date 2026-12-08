@@ -599,43 +599,39 @@ function HiddenChat:onImage(payload)
     end)
     local frame = Instance.new("Frame")
     frame.Name = "HiddenChatImage"
-    frame.Size = UDim2.new(1, 0, 0, 24)
+    frame.Size = UDim2.new(1, 0, 0, 18)
     frame.BackgroundTransparency = 1
     frame.Parent = self.scrollView
-    local title = Instance.new("TextLabel")
-    title.Size = UDim2.new(1, 0, 0, 18)
-    title.BackgroundTransparency = 1
-    title.Text = "[image] " .. tostring(name or "?")
-    title.TextColor3 = Color3.fromRGB(160, 160, 180)
-    title.Font = Enum.Font.GothamBold
-    title.TextSize = 12
-    title.TextXAlignment = Enum.TextXAlignment.Left
-    title.Parent = frame
+    local toggle = Instance.new("TextButton")
+    toggle.Name = "ImageToggle"
+    toggle.Size = UDim2.new(1, 0, 0, 18)
+    toggle.BackgroundTransparency = 1
+    toggle.Text = tostring(name or "?") .. ": [Image]"
+    toggle.TextColor3 = Color3.fromRGB(225, 225, 235)
+    toggle.Font = Enum.Font.Gotham
+    toggle.TextSize = 14
+    toggle.TextXAlignment = Enum.TextXAlignment.Left
+    toggle.Parent = frame
     local img = Instance.new("ImageLabel")
     img.Name = "Image"
     local scale = math.min(180 / math.max(1, w), 180 / math.max(1, h))
-    img.Size = UDim2.fromOffset(math.max(1, w * scale), math.max(1, h * scale))
+    local imgW = math.max(1, w * scale)
+    local imgH = math.max(1, h * scale)
+    img.Size = UDim2.fromOffset(imgW, imgH)
     img.Position = UDim2.fromOffset(8, 20)
     img.BackgroundTransparency = 1
     img.ScaleType = Enum.ScaleType.Fit
+    img.Visible = false
     pcall(function() img.ResampleMode = Enum.ResamplerMode.Pixelated end)
     pcall(function() img.ImageContent = Content.fromObject(editable) end)
     img.Parent = frame
-    local preview = Instance.new("TextButton")
-    preview.Name = "Preview"
-    preview.Size = UDim2.fromOffset(56, 18)
-    preview.Position = UDim2.fromOffset(8 + img.Size.X.Offset + 6, 20 + math.max(0, (img.Size.Y.Offset - 18) / 2))
-    preview.BackgroundColor3 = Color3.fromRGB(0, 120, 215)
-    preview.BorderSizePixel = 0
-    preview.Text = "Preview"
-    preview.TextColor3 = Color3.new(1, 1, 1)
-    preview.Font = Enum.Font.GothamBold
-    preview.TextSize = 11
-    preview.Parent = frame
-    preview.Activated:Connect(function()
-        self:openImagePreview(editable, w, h)
+    local opened = false
+    toggle.Activated:Connect(function()
+        opened = not opened
+        img.Visible = opened
+        frame.Size = UDim2.new(1, 0, 0, opened and (22 + imgH) or 18)
+        toggle.Text = tostring(name or "?") .. (opened and ": [Image -]" or ": [Image]")
     end)
-    frame.Size = UDim2.new(1, 0, 0, 26 + img.Size.Y.Offset)
     self.scrollView.CanvasPosition = Vector2.new(0, self.scrollView.AbsoluteCanvasSize.Y + 500)
 end
 function HiddenChat:openImagePreview(editable, w, h)
