@@ -490,13 +490,19 @@ end
 
 function CustomChat:sendNative(text)
     local ch = self:findNativeChannel()
-    if not ch then
-        self:postMessage("System", "native channel not found", self.channel)
-        return nil, "no_channel"
+    local tcs = game:GetService("TextChatService")
+    local ok, err = false, nil
+    if self.channel == "Global" then
+        ok, err = pcall(function() return tcs:SendUniverseChatMessageAsync(text, "") end)
     end
-    local ok, err = pcall(function() return ch:SendAsync(text) end)
+    if not ok and ch then
+        local okInternal, errInternal = pcall(function() return ch:SendInternalAsync(text) end)
+        local okAsync, errAsync = pcall(function() return ch:SendAsync(text) end)
+        ok = okInternal or okAsync
+        err = ok and nil or (tostring(errInternal) .. " / " .. tostring(errAsync))
+    end
     if not ok then
-        self:postMessage("System", "SendAsync: " .. tostring(err), self.channel)
+        self:postMessage("System", "send failed: " .. tostring(err), self.channel)
         return nil, tostring(err)
     end
     self:postMessage(game:GetService("Players").LocalPlayer.Name, text, self.channel)
