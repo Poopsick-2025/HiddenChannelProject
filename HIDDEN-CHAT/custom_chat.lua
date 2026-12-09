@@ -93,17 +93,7 @@ function CustomChat.new(opts)
     self:bindChannels()
     self:hookTopbarChat()
     self:startFade()
-    if #self.log > 0 then
-        task.defer(function()
-            local from = math.max(1, #self.log - 49)
-            for i = from, #self.log do
-                local e = self.log[i]
-                if e and e.sender and e.text then
-                    pcall(function() self:postMessage(e.sender, e.text, e.channel or "Here") end)
-                end
-            end
-        end)
-    end
+
     return self
 end
 
@@ -296,6 +286,12 @@ function CustomChat:clearTab(tabName)
         if c:IsA("Frame") then c:Destroy() end
     end
     self.messages[tabName] = {}
+    local log = getgenv()["ttsScrollView"] or {}
+    for i = #log, 1, -1 do
+        if log[i].channel == tabName then
+            table.remove(log, i)
+        end
+    end
 end
 
 function CustomChat:setChannel(name)
@@ -384,8 +380,12 @@ function CustomChat:send(text)
             if rest ~= "" then self:attachFile(rest) end
             return
         end
-        if self.channel == "Hidden" and cmd == "/clear" then
-            self:clearTab("Hidden")
+        if cmd == "/clear" or cmd == "/cls" then
+            self:clearTab(self.channel)
+            if self.channel ~= "Hidden" then
+                local ch = self:findNativeChannel()
+                if ch then pcall(function() ch:SendAsync(text) end) end
+            end
             return
         end
         if self.channel == "Hidden" and cmd == "/who" then
@@ -416,6 +416,13 @@ function CustomChat:send(text)
             self:postMessage("System", "native channel not found", self.channel)
         end
     end
+end
+
+function CustomChat:canReceive()
+    if self.ws and self.ws.ready == false then
+        return false
+    end
+    return true
 end
 
 function CustomChat:onMessage(payload, source)
@@ -594,10 +601,11 @@ end
 
 function CustomChat:bindChannels()
     if self.ws then
-        self.ws:listen("M", function(text) self:onMessage(text, "ws") end)
-        self.ws:listen("I", function(text) self:onImage(text) end)
-        self.ws:listen("R", function(text) self:onImageUrl(text) end)
+        self.ws:listen("M", function(text) if self:canReceive() then self:onMessage(text, "ws") end end)
+        self.ws:listen("I", function(text) if self:canReceive() then self:onImage(text) end end)
+        self.ws:listen("R", function(text) if self:canReceive() then self:onImageUrl(text) end end)
         self.ws:listen("W", function(payload)
+            if not self:canReceive() then return end
             local body = payload
             if body:sub(1, 2) == "W" .. string.char(0) then body = body:sub(3) end
             local target, msg = body:match("^([^\0]*)\0(.*)$")
@@ -609,6 +617,7 @@ function CustomChat:bindChannels()
         end)
         local prevZip = self.ws.onZip
         self.ws.onZip = function(id, data)
+            if not self:canReceive() then return end
             if tostring(id):sub(1, 4) == "img_" then
                 self:onImage(tostring(id):sub(5) .. "\0" .. data)
             elseif tostring(id):sub(1, 4) == "raw_" then
