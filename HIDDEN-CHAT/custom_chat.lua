@@ -135,6 +135,7 @@ function CustomChat:buildGui()
     make("UIStroke", { Color = Color3.fromRGB(208, 217, 251), Transparency = 0.88 }, pill)
     local attach = make("TextButton", { Name = "Attach", Size = UDim2.fromOffset(22, 36), Position = UDim2.fromOffset(0, 0), BackgroundTransparency = 1, Text = "📎", TextColor3 = FG, TextSize = 14 }, pill)
     attach.Activated:Connect(function() self:openFileExplorer() end)
+    self._attachBtn = attach
     self.input = make("TextBox", {
         Name = "InputBox", Position = UDim2.fromOffset(22, 0), Size = UDim2.new(1, -70, 1, 0),
         BackgroundTransparency = 1, Text = "", PlaceholderText = "To chat click here or press / key",
@@ -306,6 +307,9 @@ function CustomChat:setChannel(name)
     if self.input then
         self.input.PlaceholderText = (name == "Hidden") and "Hidden message..." or "To chat click here or press / key"
     end
+    if self._attachBtn then
+        self._attachBtn.Visible = (name == "Hidden")
+    end
 end
 
 function CustomChat:filterText(text)
@@ -349,13 +353,84 @@ function CustomChat:renderImage(name, editable, w, h)
     local img = make("ImageLabel", { Name = "Image", Size = UDim2.fromOffset(math.max(1, w * scale), imgH), Position = UDim2.fromOffset(8, 20), BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Fit, Visible = false }, frame)
     pcall(function() img.ResampleMode = Enum.ResamplerMode.Pixelated end)
     pcall(function() img.ImageContent = Content.fromObject(editable) end)
+    local openBtn = make("TextButton", { Name = "OpenPreview", Size = img.Size, Position = img.Position, BackgroundTransparency = 1, Text = "", Visible = false }, frame)
+    openBtn.Activated:Connect(function()
+        self:openPreviewWindow(tostring(name), editable, w, h)
+    end)
     local opened = false
     toggle.Activated:Connect(function()
         opened = not opened
         img.Visible = opened
+        openBtn.Visible = opened
         frame.Size = UDim2.new(1, 0, 0, opened and (22 + imgH) or 18)
         toggle.Text = tostring(name) .. (opened and ": [Image -]" or ": [Image]")
     end)
+end
+
+function CustomChat:openPreviewWindow(name, editable, w, h)
+    if self.preview then
+        pcall(function() self.preview:Destroy() end)
+        self.preview = nil
+    end
+    local win = make("Frame", {
+        Name = "ImagePreview", Size = UDim2.fromOffset(420, 480),
+        Position = UDim2.new(0.5, -210, 0.5, -240),
+        BackgroundColor3 = BG, BorderSizePixel = 1, BorderColor3 = Color3.fromRGB(60, 60, 70),
+        ZIndex = 30,
+    }, self.gui)
+    make("UICorner", { CornerRadius = UDim.new(0, 8) }, win)
+    local title = make("TextLabel", { Size = UDim2.new(1, -80, 0, 24), Position = UDim2.fromOffset(10, 2), BackgroundTransparency = 1, Text = "Preview " .. tostring(w) .. "x" .. tostring(h), TextColor3 = FG, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 31 }, win)
+    setFont(title, Enum.FontWeight.Bold)
+    local close = make("TextButton", { Size = UDim2.fromOffset(22, 20), Position = UDim2.new(1, -28, 0, 4), BackgroundColor3 = Color3.fromRGB(200, 48, 48), Text = "X", TextColor3 = FG, TextSize = 12, BorderSizePixel = 0, ZIndex = 31 }, win)
+    close.Activated:Connect(function() win:Destroy(); self.preview = nil end)
+    local img = make("ImageLabel", { Name = "Big", Size = UDim2.new(1, -20, 1, -90), Position = UDim2.fromOffset(10, 30), BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Fit, ZIndex = 31 }, win)
+    pcall(function() img.ResampleMode = Enum.ResamplerMode.Pixelated end)
+    pcall(function() img.ImageContent = Content.fromObject(editable) end)
+    local status = make("TextLabel", { Size = UDim2.new(1, -20, 0, 16), Position = UDim2.new(0, 10, 1, -52), BackgroundTransparency = 1, Text = "", TextColor3 = DIM, TextSize = 11, ZIndex = 31 }, win)
+    local copy = make("TextButton", { Size = UDim2.fromOffset(90, 24), Position = UDim2.new(0, 10, 1, -34), BackgroundColor3 = Color3.fromRGB(0, 120, 215), Text = "Copy Raw", TextColor3 = FG, TextSize = 12, BorderSizePixel = 0, ZIndex = 31 }, win)
+    copy.Activated:Connect(function()
+        local sz = editable.Size
+        local buf = editable:ReadPixelsBuffer(Vector2.new(0, 0), sz)
+        local raw
+        local ok = pcall(function() raw = buffer.tostring(buf) end)
+        if not ok or not raw then
+            local parts = {}
+            for i = 0, buffer.len(buf) - 1 do parts[#parts + 1] = string.char(buffer.readu8(buf, i)) end
+            raw = table.concat(parts)
+        end
+        local hasClipboard = type(setclipboard) == "function"
+        if hasClipboard then
+            pcall(setclipboard, raw)
+            status.Text = "Copied " .. #raw .. " bytes"
+        else
+            print(raw)
+            status.Text = "Printed " .. #raw .. " bytes to console"
+        end
+    end)
+    local smooth = make("TextButton", { Size = UDim2.fromOffset(90, 24), Position = UDim2.new(0, 106, 1, -34), BackgroundColor3 = SURFACE, Text = "Smooth", TextColor3 = FG, TextSize = 12, BorderSizePixel = 0, ZIndex = 31 }, win)
+    smooth.Activated:Connect(function()
+        local pixel = img.ResampleMode == Enum.ResamplerMode.Pixelated
+        pcall(function() img.ResampleMode = pixel and Enum.ResamplerMode.Default or Enum.ResamplerMode.Pixelated end)
+        smooth.Text = pixel and "Pixelate" or "Smooth"
+    end)
+    local dragging, start, origin = false, nil, nil
+    title.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            dragging = true
+            start = input.Position
+            origin = win.Position
+            input.Changed:Connect(function()
+                if input.UserInputState == Enum.UserInputState.End then dragging = false end
+            end)
+        end
+    end)
+    title.InputChanged:Connect(function(input)
+        if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            local d = input.Position - start
+            win.Position = UDim2.new(origin.X.Scale, origin.X.Offset + d.X, origin.Y.Scale, origin.Y.Offset + d.Y)
+        end
+    end)
+    self.preview = win
 end
 
 function CustomChat:send(text)
@@ -409,13 +484,23 @@ function CustomChat:send(text)
             pcall(function() self.anim:sendAsync(text) end)
         end
     else
-        local ch = self:findNativeChannel()
-        if ch then
-            pcall(function() ch:SendAsync(text) end)
-        else
-            self:postMessage("System", "native channel not found", self.channel)
-        end
+        self:sendNative(text)
     end
+end
+
+function CustomChat:sendNative(text)
+    local ch = self:findNativeChannel()
+    if not ch then
+        self:postMessage("System", "native channel not found", self.channel)
+        return nil, "no_channel"
+    end
+    local ok, err = pcall(function() return ch:SendAsync(text) end)
+    if not ok then
+        self:postMessage("System", "SendAsync: " .. tostring(err), self.channel)
+        return nil, tostring(err)
+    end
+    self:postMessage(game:GetService("Players").LocalPlayer.Name, text, self.channel)
+    return true
 end
 
 function CustomChat:canReceive()
