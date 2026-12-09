@@ -166,6 +166,33 @@ function CustomChat:buildGui()
     end)
 
     local gear = make("TextButton", { Name = "Gear", Size = UDim2.fromOffset(28, 28), Position = UDim2.new(1, -34, 0, 6), BackgroundTransparency = 1, Text = "⚙", TextColor3 = FG, TextSize = 20 }, self.window)
+    local Assets = loadM("UI_ASSETS_SRC", "HiddenChannelProject/CORE/ui_assets.lua")
+    self.icons = {}
+    if Assets then
+        for _, iconName in ipairs({ "send", "attach", "settings" }) do
+            pcall(function() self.icons[iconName] = Assets.icon(iconName) end)
+        end
+    end
+    local function applyIcon(button, iconName, glyph)
+        if not button then return end
+        if self.icons[iconName] then
+            button.Text = ""
+            make("ImageLabel", {
+                Name = "IconImage", Size = UDim2.fromOffset(18, 18),
+                Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5),
+                BackgroundTransparency = 1, Image = self.icons[iconName],
+            }, button)
+        else
+            button.Text = glyph
+        end
+    end
+    applyIcon(gear, "settings", "⚙")
+    applyIcon(attach, "attach", "📎")
+    if self.icons.send then
+        local sendLabel = sendBtn:FindFirstChild("Icon")
+        if sendLabel then sendLabel.Text = "" end
+        make("ImageLabel", { Name = "IconImage", Size = UDim2.fromOffset(18, 18), Position = UDim2.fromScale(0.5, 0.5), AnchorPoint = Vector2.new(0.5, 0.5), BackgroundTransparency = 1, Image = self.icons.send }, sendBtn)
+    end
     gear.Activated:Connect(function() self:openSettings() end)
 
     local dragging, start, origin = false, nil, nil

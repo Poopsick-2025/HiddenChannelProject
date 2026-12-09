@@ -18,6 +18,14 @@ local ENV = load("HiddenChannelProject/CORE/ENV.luau")
 getgenv().ZIP_MODULE = load("HiddenChannelProject/CORE/zip_codec.luau")
 getgenv().CHUNK_MODULE = load("HiddenChannelProject/CORE/chunker.luau")
 
+local oldChat = getgenv().HiddenChatInstance
+if oldChat and oldChat.destroy then
+    pcall(function() oldChat:destroy() end)
+end
+if oldChat and oldChat.gui then
+    pcall(function() oldChat.gui:Destroy() end)
+end
+
 local channel
 if cfg.Mode == "local" then
     local WS = load("HiddenChannelProject/CORE/ws_channel.luau")
@@ -43,20 +51,7 @@ else
     })
 end
 
-local oldChat = getgenv().HiddenChatInstance
-if oldChat and oldChat.destroy then
-    pcall(function() oldChat:destroy() end)
-end
-if oldChat and oldChat.gui then
-    pcall(function() oldChat.gui:Destroy() end)
-end
-local uiMode = cfg.UI or "custom"
-local H
-if uiMode == "native" then
-    H = load("HiddenChannelProject/HIDDEN-CHAT/hidden_chat.lua")
-else
-    H = load("HiddenChannelProject/HIDDEN-CHAT/custom_chat.lua")
-end
+local H = load("HiddenChannelProject/HIDDEN-CHAT/custom_chat.lua")
 local A = load("HiddenChannelProject/AnimDATA/anim_channel.luau")
 local chat = H.new({
     ws = channel,
