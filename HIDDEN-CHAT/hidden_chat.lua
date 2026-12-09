@@ -65,7 +65,6 @@ function HiddenChat.new(opts)
         compact = saved.compact ~= false,
         images = saved.images ~= false,
         syncLogs = saved.syncLogs ~= false,
-        safeMode = saved.safeMode == true,
     }
     if self.anim then
         local ok, conn = pcall(function() return self.anim:connect() end)
@@ -1071,7 +1070,6 @@ end
 local SETTING_DEFS = {
     { key = "compact", label = "Compact" },
     { key = "images", label = "Show Images" },
-    { key = "safeMode", label = "Safe Mode" },
 }
 
 function HiddenChat:destroy()
@@ -1236,38 +1234,6 @@ function HiddenChat:refreshSettings()
     end
 end
 
-local FILTER_WORDS = {
-    "fuck", "shit", "bitch", "asshole", "cunt", "dick", "pussy",
-    "бля", "хуй", "пизд", "ебан", "ебат", "сука", "пидор",
-}
-
-local function ireplace(text, word, repl)
-    local lower = text:lower()
-    local target = word:lower()
-    local pos = 1
-    local parts = {}
-    while true do
-        local s, e = lower:find(target, pos, true)
-        if not s then
-            break
-        end
-        parts[#parts + 1] = text:sub(pos, s - 1) .. repl
-        pos = e + 1
-    end
-    parts[#parts + 1] = text:sub(pos)
-    return table.concat(parts)
-end
-
-function HiddenChat:filterText(text)
-    if not self.settings or not self.settings.safeMode then
-        return text
-    end
-    local out = tostring(text)
-    for _, word in ipairs(FILTER_WORDS) do
-        out = ireplace(out, word, string.rep("*", #word))
-    end
-    return out
-end
 
 function HiddenChat:setChannel(name)
     if not self.tab or not self.tab.Parent then
@@ -1427,7 +1393,7 @@ function HiddenChat:postMessage(sender, text, color)
         body.BackgroundTransparency = 1
         body.LineHeight = 1.0
         body.TextStrokeTransparency = 0.7
-        body.Text = self:filterText(line)
+        body.Text = tostring(line)
         body.Position = UDim2.new(0, 6, 0, 0)
     end
     if prefix then

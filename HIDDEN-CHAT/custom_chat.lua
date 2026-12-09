@@ -55,20 +55,6 @@ local function setFont(label, weight)
     end
 end
 
-local FILTER_WORDS = { "fuck", "shit", "bitch", "asshole", "cunt", "dick", "pussy", "nigga", "nigger", "бля", "хуй", "пизд", "ебат", "сука", "пидор" }
-local function ireplace(text, word, repl)
-    local lower = text:lower()
-    local target = word:lower()
-    local pos, parts = 1, {}
-    while true do
-        local s, e = lower:find(target, pos, true)
-        if not s then break end
-        parts[#parts + 1] = text:sub(pos, s - 1) .. repl
-        pos = e + 1
-    end
-    parts[#parts + 1] = text:sub(pos)
-    return table.concat(parts)
-end
 
 function CustomChat.new(opts)
     opts = opts or {}
@@ -85,7 +71,7 @@ function CustomChat.new(opts)
         compact = saved.compact ~= false,
         images = saved.images ~= false,
         syncLogs = saved.syncLogs ~= false,
-        safeMode = saved.safeMode == true,
+
     }
     getgenv()["ttsScrollView"] = getgenv()["ttsScrollView"] or {}
     self.log = getgenv()["ttsScrollView"]
@@ -312,12 +298,6 @@ function CustomChat:setChannel(name)
     end
 end
 
-function CustomChat:filterText(text)
-    if not self.settings.safeMode then return text end
-    local out = tostring(text)
-    for _, w in ipairs(FILTER_WORDS) do out = ireplace(out, w, string.rep("*", #w)) end
-    return out
-end
 
 function CustomChat:postMessage(sender, text, tabName)
     tabName = tabName or self.channel
@@ -331,7 +311,7 @@ function CustomChat:postMessage(sender, text, tabName)
         BackgroundTransparency = 1, RichText = true, TextWrapped = true,
         TextXAlignment = Enum.TextXAlignment.Left, TextSize = self.settings.compact and 16 or 18,
         TextColor3 = FG, TextStrokeTransparency = 0.5,
-        Text = '<font color="' .. colorFor(sender) .. '">' .. tostring(sender) .. ':</font> ' .. self:filterText(text),
+        Text = '<font color="' .. colorFor(sender) .. '">' .. tostring(sender) .. ':</font> ' .. tostring(text),
     }, frame)
     setFont(body, Enum.FontWeight.Medium)
     self.messages[tabName][#self.messages[tabName] + 1] = { sender = sender, text = text, frame = frame }
@@ -803,7 +783,7 @@ function CustomChat:refreshSettings()
     local rows = self.settingsRows
     if not rows then return end
     for _, c in ipairs(rows:GetChildren()) do if c:IsA("TextButton") then c:Destroy() end end
-    for _, def in ipairs({ { key = "compact", label = "Compact" }, { key = "images", label = "Show Images" }, { key = "safeMode", label = "Safe Mode" } }) do
+    for _, def in ipairs({ { key = "compact", label = "Compact" }, { key = "images", label = "Show Images" } }) do
         local on = self.settings[def.key] == true
         local item = make("TextButton", { Name = def.key, Size = UDim2.new(1, 0, 0, 26), BackgroundColor3 = on and Color3.fromRGB(40, 70, 50) or SURFACE, BorderSizePixel = 0, Text = (on and "[x] " or "[ ] ") .. def.label, TextColor3 = FG, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 12 }, rows)
         setFont(item, Enum.FontWeight.Medium)
