@@ -574,12 +574,14 @@ function HiddenChat:onImage(payload)
         self:postMessage(name or "System", "[image] editable failed")
         return
     end
-    local buf = buffer.create(w * h * 4)
-    local idx = 1
+    local bufLen = w * h * 4
+    local buf = buffer.create(bufLen)
+    local idx = 0
     for piece in string.gmatch(stripData or "", "[^|]+") do
         local hex = Hex and Hex.decode(piece)
         if hex then
             for i = 1, #hex do
+                if idx + 4 > bufLen then break end
                 local code = string.byte(hex, i) + 1
                 local col = palette[code] or "#00000000"
                 local r = tonumber(col:sub(2, 3), 16) or 0

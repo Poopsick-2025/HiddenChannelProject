@@ -182,8 +182,9 @@ function OpenRooms:onFrame(raw)
         return
     end
     local kind = data:sub(1, 1)
+    local body = data:sub(3)
     if self.listeners[kind] then
-        for _, cb in ipairs(self.listeners[kind]) do cb(data) end
+        for _, cb in ipairs(self.listeners[kind]) do cb(body) end
     end
     if self.onMessage then self.onMessage(data) end
     if kind == "Z" then self:onZipFrame(data:sub(3)) end

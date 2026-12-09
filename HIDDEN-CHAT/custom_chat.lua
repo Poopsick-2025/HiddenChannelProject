@@ -91,6 +91,7 @@ function CustomChat.new(opts)
     self.log = getgenv()["ttsScrollView"]
     self:buildGui()
     self:bindChannels()
+    self:hookTopbarChat()
     self:startFade()
     if #self.log > 0 then
         task.defer(function()
@@ -142,6 +143,8 @@ function CustomChat:buildGui()
     local pill = make("Frame", { Name = "Pill", Size = UDim2.new(1, -16, 0, 36), Position = UDim2.fromOffset(8, 4), BackgroundColor3 = BG, BackgroundTransparency = 0.2, BorderSizePixel = 0 }, self.inputBar)
     make("UICorner", { CornerRadius = UDim.new(0, 20) }, pill)
     make("UIStroke", { Color = Color3.fromRGB(208, 217, 251), Transparency = 0.88 }, pill)
+    local attach = make("TextButton", { Name = "Attach", Size = UDim2.fromOffset(22, 36), Position = UDim2.fromOffset(0, 0), BackgroundTransparency = 1, Text = "📎", TextColor3 = FG, TextSize = 14 }, pill)
+    attach.Activated:Connect(function() self:openFileExplorer() end)
     self.input = make("TextBox", {
         Name = "InputBox", Position = UDim2.fromOffset(22, 0), Size = UDim2.new(1, -70, 1, 0),
         BackgroundTransparency = 1, Text = "", PlaceholderText = "To chat click here or press / key",
@@ -171,6 +174,20 @@ function CustomChat:buildGui()
         end
     end)
 
+    self.commands = make("ScrollingFrame", {
+        Name = "Commands", Position = UDim2.new(0, 8, 1, -140), Size = UDim2.new(1, -16, 0, 90),
+        BackgroundColor3 = SURFACE, BackgroundTransparency = 0.05, BorderSizePixel = 0,
+        ScrollBarThickness = 0, CanvasSize = UDim2.new(), Visible = false, ZIndex = 5,
+        ScrollingDirection = Enum.ScrollingDirection.Y,
+    }, self.window)
+    pcall(function() self.commands.AutomaticCanvasSize = Enum.AutomaticSize.Y end)
+    make("UICorner", { CornerRadius = UDim.new(0, 8) }, self.commands)
+    make("UIListLayout", { Padding = UDim.new(0, 2), SortOrder = Enum.SortOrder.LayoutOrder }, self.commands)
+    make("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4), PaddingLeft = UDim.new(0, 6), PaddingRight = UDim.new(0, 6) }, self.commands)
+    self.input:GetPropertyChangedSignal("Text"):Connect(function()
+        self:updateCommands(self.input.Text)
+    end)
+
     local gear = make("TextButton", { Name = "Gear", Size = UDim2.fromOffset(28, 28), Position = UDim2.new(1, -34, 0, 6), BackgroundTransparency = 1, Text = "⚙", TextColor3 = FG, TextSize = 20 }, self.window)
     gear.Activated:Connect(function() self:openSettings() end)
 
@@ -191,6 +208,94 @@ function CustomChat:buildGui()
             self.root.Position = UDim2.new(origin.X.Scale, origin.X.Offset + d.X, origin.Y.Scale, origin.Y.Offset + d.Y)
         end
     end)
+end
+
+local OWN_COMMANDS = {
+    { alias = "/w", desc = "hidden whisper <player> <message>" },
+    { alias = "/whisper", desc = "hidden whisper <player> <message>" },
+    { alias = "/who", desc = "players in this server" },
+    { alias = "/clear", desc = "clear current tab" },
+    { alias = "/help", desc = "list commands" },
+    { alias = "/image", desc = "preview image from URL or spec path" },
+}
+
+function CustomChat:collectCommands()
+    local list = {}
+    local seen = {}
+    local tcs = game:GetService("TextChatService")
+    for _, d in ipairs(tcs:GetDescendants()) do
+        if d:IsA("TextChatCommand") then
+            for _, prop in ipairs({ "PrimaryAlias", "SecondaryAlias" }) do
+                local ok, alias = pcall(function() return d[prop] end)
+                if ok and type(alias) == "string" and alias:sub(1, 1) == "/" and not seen[alias] then
+                    seen[alias] = true
+                    list[#list + 1] = { alias = alias, desc = "native" }
+                end
+            end
+        end
+    end
+    if self.channel == "Hidden" then
+        for _, cmd in ipairs(OWN_COMMANDS) do
+            if not seen[cmd.alias] then
+                seen[cmd.alias] = true
+                list[#list + 1] = cmd
+            end
+        end
+    end
+    table.sort(list, function(a, b) return a.alias < b.alias end)
+    return list
+end
+
+function CustomChat:updateCommands(text)
+    if not self.commands then return end
+    if type(text) ~= "string" or text:sub(1, 1) ~= "/" then
+        self.commands.Visible = false
+        return
+    end
+    local query = text:lower()
+    for _, c in ipairs(self.commands:GetChildren()) do
+        if c:IsA("TextButton") then c:Destroy() end
+    end
+    local n = 0
+    for _, cmd in ipairs(self:collectCommands()) do
+        if query == "/" or cmd.alias:lower():sub(1, #query) == query then
+            n = n + 1
+            local item = make("TextButton", {
+                Name = cmd.alias, Size = UDim2.new(1, 0, 0, 22), BackgroundColor3 = SURFACE,
+                BorderSizePixel = 0, Text = cmd.alias .. "  " .. cmd.desc, TextColor3 = FG,
+                TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 6,
+                LayoutOrder = n,
+            }, self.commands)
+            setFont(item, Enum.FontWeight.Medium)
+            item.Activated:Connect(function()
+                self.input.Text = cmd.alias .. " "
+                self.commands.Visible = false
+                pcall(function() self.input:CaptureFocus() end)
+            end)
+            if n >= 8 then break end
+        end
+    end
+    self.commands.Visible = n > 0
+end
+
+function CustomChat:findNativeChannel()
+    local tcs = game:GetService("TextChatService")
+    for _, d in ipairs(tcs:GetDescendants()) do
+        if d:IsA("TextChannel") and d.Name == "RBXGeneral" then
+            return d
+        end
+    end
+    return nil
+end
+
+function CustomChat:clearTab(tabName)
+    tabName = tabName or self.channel
+    local list = self.lists[tabName]
+    if not list then return end
+    for _, c in ipairs(list:GetChildren()) do
+        if c:IsA("Frame") then c:Destroy() end
+    end
+    self.messages[tabName] = {}
 end
 
 function CustomChat:setChannel(name)
@@ -259,6 +364,43 @@ end
 
 function CustomChat:send(text)
     local name = game:GetService("Players").LocalPlayer.Name
+    self._lastActivity = os.clock()
+    if text:sub(1, 1) == "/" then
+        local cmd, rest = text:match("^(/%S+)%s*(.*)$")
+        cmd = cmd and cmd:lower() or ""
+        if self.channel == "Hidden" and (cmd == "/w" or cmd == "/whisper") then
+            local target, msg = rest:match("^(%S+)%s+(.+)$")
+            if not target or not msg then
+                self:postMessage("System", "usage: /w <player> <message>", "Hidden")
+                return
+            end
+            self:postMessage("→ " .. target, msg, "Hidden")
+            if self.ws then
+                pcall(function() self.ws:send("W\0" .. target .. "\0" .. msg) end)
+            end
+            return
+        end
+        if cmd == "/image" or cmd == "/img" then
+            if rest ~= "" then self:attachFile(rest) end
+            return
+        end
+        if self.channel == "Hidden" and cmd == "/clear" then
+            self:clearTab("Hidden")
+            return
+        end
+        if self.channel == "Hidden" and cmd == "/who" then
+            local names = {}
+            for _, p in ipairs(game:GetService("Players"):GetPlayers()) do names[#names + 1] = p.Name end
+            self:postMessage("Players", table.concat(names, ", "), "Hidden")
+            return
+        end
+        if self.channel == "Hidden" and cmd == "/help" then
+            for _, def in ipairs(self:collectCommands()) do
+                self:postMessage("Command", def.alias .. " - " .. def.desc, "Hidden")
+            end
+            return
+        end
+    end
     if self.channel == "Hidden" then
         self:postMessage(name, text, "Hidden")
         if self.ws then
@@ -267,8 +409,7 @@ function CustomChat:send(text)
             pcall(function() self.anim:sendAsync(text) end)
         end
     else
-        local tcs = game:GetService("TextChatService")
-        local ch = tcs and tcs:FindFirstChild("RBXGeneral")
+        local ch = self:findNativeChannel()
         if ch then
             pcall(function() ch:SendAsync(text) end)
         else
@@ -312,18 +453,24 @@ function CustomChat:onImage(payload)
     local w, h, s, palN, colors = string.match(header, "^(%d+);(%d+);(%d+);(%d+);(.*)$")
     if not w then return end
     w, h = tonumber(w), tonumber(h)
+    if not w or not h or w <= 0 or h <= 0 or w * h > 1048576 then
+        self:postMessage("System", "[image] invalid size", "Hidden")
+        return
+    end
     local palette = {}
     for c in string.gmatch(colors or "", "[^,]+") do palette[#palette + 1] = c end
     local Hex = loadM("HEX_SRC", "HiddenChannelProject/MICUP-TTS/hex.luau")
     local A = cloneref(game:GetService("AssetService"))
     local ok, editable = pcall(function() return A:CreateEditableImage({ Size = Vector2.new(w, h) }) end)
     if not ok or not editable then return end
-    local buf = buffer.create(w * h * 4)
-    local idx = 1
+    local bufLen = w * h * 4
+    local buf = buffer.create(bufLen)
+    local idx = 0
     for piece in string.gmatch(stripData or "", "[^|]+") do
         local hex = Hex and Hex.decode(piece)
         if hex then
             for i = 1, #hex do
+                if idx + 4 > bufLen then break end
                 local code = string.byte(hex, i) + 1
                 local col = palette[code] or "#00000000"
                 buffer.writeu8(buf, idx, tonumber(col:sub(2, 3), 16) or 0); idx = idx + 1
@@ -337,15 +484,135 @@ function CustomChat:onImage(payload)
     self:renderImage(name or "?", editable, w, h)
 end
 
+function CustomChat:hookTopbarChat()
+    local cg = game:GetService("CoreGui")
+    self.experienceChat = cg:FindFirstChild("ExperienceChat")
+    if self.experienceChat then
+        pcall(function() self.experienceChat.Enabled = false end)
+    end
+    local top = cg:FindFirstChild("TopBarApp")
+    local button = nil
+    if top then
+        for _, d in ipairs(top:GetDescendants()) do
+            if d:IsA("ImageButton") and d.Name == "IconHitArea_chat" then
+                button = d
+                break
+            end
+        end
+    end
+    if not button then return false end
+    self._chatButton = button
+    button.Activated:Connect(function()
+        if self.gui then
+            self.gui.Enabled = not self.gui.Enabled
+        end
+        task.defer(function()
+            if self.experienceChat then
+                pcall(function() self.experienceChat.Enabled = false end)
+            end
+        end)
+    end)
+    return true
+end
+
+function CustomChat:openFileExplorer()
+    local F = loadM("FILE_EXPLORER_SRC", "HiddenChannelProject/HIDDEN-CHAT/file_explorer.luau")
+    if not F then
+        self:postMessage("System", "file explorer missing", self.channel)
+        return
+    end
+    self.dialog = F.OpenFileDialog({ "All", ".luau", ".lua", ".txt", ".json" }, function(path)
+        self.dialog = nil
+        self:attachFile(path)
+    end)
+end
+
+function CustomChat:attachFile(path)
+    if type(path) ~= "string" then return end
+    if path:match("^https?://") then
+        return self:sendImageUrl(path)
+    end
+    local ok, src = pcall(readfile, path)
+    if not ok or type(src) ~= "string" then
+        self:postMessage("System", "read failed: " .. path, self.channel)
+        return
+    end
+    local loader = loadstring(src)
+    if loader then
+        local ok2, spec = pcall(loader)
+        if ok2 and type(spec) == "table" and type(spec.strips) == "table" then
+            local N = string.char(0)
+            local header = string.format("%d;%d;%d;%d;%s", spec.width or 0, spec.height or 0, spec.strip or 8, #(spec.palette or {}), table.concat(spec.palette or {}, ","))
+            local strips = table.concat(spec.strips or {}, "|")
+            local name = game:GetService("Players").LocalPlayer.Name
+            self:onImage(name .. N .. header .. N .. strips)
+            if self.ws then self.ws:sendZip("img_" .. name, header .. N .. strips) end
+            return
+        end
+    end
+    self:postMessage("System", "unsupported file (use a URL or a spec): " .. path, self.channel)
+end
+
+function CustomChat:sendImageUrl(url)
+    local name = game:GetService("Players").LocalPlayer.Name
+    self:onImageUrl(name .. string.char(0) .. url)
+    if self.ws then
+        pcall(function() self.ws:send("R" .. string.char(0) .. name .. string.char(0) .. url) end)
+    end
+end
+
+function CustomChat:sendEditable(name, editable)
+    if not self.ws or not editable then return nil, "no_ws" end
+    local sz = editable.Size
+    local buf = editable:ReadPixelsBuffer(Vector2.new(0, 0), sz)
+    local raw
+    local ok = pcall(function() raw = buffer.tostring(buf) end)
+    if not ok or not raw then
+        local parts = {}
+        for i = 0, buffer.len(buf) - 1 do parts[#parts + 1] = string.char(buffer.readu8(buf, i)) end
+        raw = table.concat(parts)
+    end
+    local payload = "E;" .. sz.X .. ";" .. sz.Y .. ";" .. raw
+    return self.ws:sendZip("raw_" .. tostring(name), payload)
+end
+
+function CustomChat:onRawImage(name, payload)
+    local w, h, raw = payload:match("^E;(%d+);(%d+);(.*)$")
+    if not w then return end
+    w, h = tonumber(w), tonumber(h)
+    local A = cloneref(game:GetService("AssetService"))
+    local ok, editable = pcall(function() return A:CreateEditableImage({ Size = Vector2.new(w, h) }) end)
+    if not ok or not editable then return end
+    local buf = buffer.fromstring(raw)
+    if buffer.len(buf) < w * h * 4 then
+        self:postMessage("System", "[image] truncated raw data", "Hidden")
+        return
+    end
+    pcall(function() editable:WritePixelsBuffer(Vector2.new(0, 0), Vector2.new(w, h), buf) end)
+    self:renderImage(name, editable, w, h)
+end
+
 function CustomChat:bindChannels()
     if self.ws then
         self.ws:listen("M", function(text) self:onMessage(text, "ws") end)
         self.ws:listen("I", function(text) self:onImage(text) end)
         self.ws:listen("R", function(text) self:onImageUrl(text) end)
+        self.ws:listen("W", function(payload)
+            local body = payload
+            if body:sub(1, 2) == "W" .. string.char(0) then body = body:sub(3) end
+            local target, msg = body:match("^([^\0]*)\0(.*)$")
+            if not target or not msg then return end
+            local me = game:GetService("Players").LocalPlayer.Name
+            if target:lower() == me:lower() then
+                self:postMessage("Whisper", msg, "Hidden")
+            end
+        end)
         local prevZip = self.ws.onZip
         self.ws.onZip = function(id, data)
             if tostring(id):sub(1, 4) == "img_" then
                 self:onImage(tostring(id):sub(5) .. "\0" .. data)
+            elseif tostring(id):sub(1, 4) == "raw_" then
+                self:onRawImage(tostring(id):sub(5), data)
             end
             if prevZip then pcall(prevZip, id, data) end
         end
@@ -391,6 +658,9 @@ function CustomChat:startFade()
         local targetWindow = math.clamp((winFade - 0.3) / 0.7, 0, 1)
         local targetText = source and source.TextTransparency or 0
         local target = math.max(targetWindow, targetText)
+        if self.experienceChat and self.experienceChat.Enabled == false then
+            target = 0
+        end
         if self.input and self.input:IsFocused() then
             target = 0
         end
