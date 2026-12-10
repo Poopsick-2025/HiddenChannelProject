@@ -210,6 +210,8 @@ function CustomChat:buildGui()
         item.Activated:Connect(cb)
         return item
     end
+    self.menuDrop = drop
+    self.menuBtn = menuBtn
     menuItem("Report", function()
         drop.Visible = false
         self:forwardReport()
@@ -366,9 +368,9 @@ function CustomChat:setChannel(name)
     end
     if self._menuBtn then
         self._menuBtn.Visible = (name ~= "Hidden")
-        if self._menuBtn.Visible and self.menuDrop then
-            self.menuDrop.Visible = false
-        end
+    end
+    if self.menuDrop then
+        self.menuDrop.Visible = false
     end
 end
 
@@ -810,6 +812,9 @@ function CustomChat:importNativeHistory()
                 local sender = "System"
                 if prefix then
                     sender = prefix.Text:gsub("<[^>]->", ""):gsub(":%s*$", "")
+                    if sender == "" then
+                        sender = "System"
+                    end
                 end
                 local plain = body.Text:gsub("<[^>]->", "")
                 local lead = sender .. ":"
@@ -842,9 +847,17 @@ function CustomChat:hookTopbarChat()
     end
     if not self._expWatch then
         self._expWatch = game:GetService("RunService").Heartbeat:Connect(function()
-            if self._reporting then return end
             if self.experienceChat and self.experienceChat.Enabled then
                 pcall(function() self.experienceChat.Enabled = false end)
+            end
+            local top = game:GetService("CoreGui"):FindFirstChild("TopBarApp")
+            if top then
+                for _, d in ipairs(top:GetDescendants()) do
+                    if (d:IsA("TextLabel") or d:IsA("TextButton")) and d.Name == "Text" and d.Text ~= "" and d.Text:match("^%d+$") then
+                        pcall(function() d.Text = "" end)
+                        pcall(function() d.Visible = false end)
+                    end
+                end
             end
         end)
     end
@@ -999,13 +1012,34 @@ function CustomChat:bindChannels()
             if not msg or not msg.Text then return end
             local name = "System"
             pcall(function()
-                if msg.TextSource then name = msg.TextSource.DisplayName or msg.TextSource.Name or name end
+                if msg.TextSource then
+                    name = msg.TextSource.DisplayName or msg.TextSource.Name or name
+                end
             end)
+            if name == "" then
+                name = "System"
+            end
+            local verified = false
+            pcall(function() verified = msg.Verified == true end)
+            local text = msg.Text or ""
+            local rewritten = nil
+            pcall(function()
+                if msg.WasRewritten and type(msg.RewrittenText) == "string" and msg.RewrittenText ~= "" then
+                    rewritten = msg.RewrittenText
+                end
+            end)
+            local shown = rewritten or text
+            if verified then
+                shown = "✔ " .. shown
+            end
+            if rewritten and rewritten ~= text then
+                shown = shown .. "  [rewritten from: " .. text .. "]"
+            end
             local channelName = "?"
             pcall(function() channelName = msg.TextChannel and msg.TextChannel.Name or "?" end)
             if channelName == self.name or channelName == "Hidden" then return end
             local tab = channelName:lower():find("global") and "Global" or "Here"
-            self:postMessage(name, msg.Text, tab)
+            self:postMessage(name, shown, tab)
         end)
     end)
     self._nativeConn = ok and conn or nil
