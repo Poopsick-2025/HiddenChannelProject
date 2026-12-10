@@ -187,6 +187,30 @@ function CustomChat:buildGui()
         end
     end
     applyIcon(gear, "settings", "⚙")
+
+    local menuBtn = make("TextButton", { Name = "Menu", Size = UDim2.fromOffset(28, 28), Position = UDim2.new(1, -66, 0, 6), BackgroundTransparency = 1, Text = "...", TextColor3 = FG, TextSize = 18 }, self.window)
+    local drop = make("Frame", { Name = "MenuDrop", Size = UDim2.fromOffset(120, 62), Position = UDim2.new(1, -126, 0, 36), BackgroundColor3 = BG, BorderSizePixel = 1, BorderColor3 = Color3.fromRGB(60, 60, 70), Visible = false, ZIndex = 20 }, self.window)
+    make("UICorner", { CornerRadius = UDim.new(0, 8) }, drop)
+    make("UIListLayout", { Padding = UDim.new(0, 2) }, drop)
+    make("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4), PaddingLeft = UDim.new(0, 4), PaddingRight = UDim.new(0, 4) }, drop)
+    local function menuItem(label, cb)
+        local item = make("TextButton", { Name = label, Size = UDim2.new(1, 0, 0, 24), BackgroundColor3 = SURFACE, BorderSizePixel = 0, Text = label, TextColor3 = FG, TextSize = 12, ZIndex = 21 }, drop)
+        setFont(item, Enum.FontWeight.Medium)
+        make("UICorner", { CornerRadius = UDim.new(0, 5) }, item)
+        item.Activated:Connect(cb)
+        return item
+    end
+    menuItem("Settings", function()
+        drop.Visible = false
+        self:openSettings()
+    end)
+    menuItem("Report", function()
+        drop.Visible = false
+        self:forwardReport()
+    end)
+    menuBtn.Activated:Connect(function()
+        drop.Visible = not drop.Visible
+    end)
     applyIcon(attach, "attach", "📎")
     if self.icons.send then
         local sendLabel = sendBtn:FindFirstChild("Icon")
@@ -498,14 +522,59 @@ function CustomChat:openPreviewWindow(name, editable, w, h)
     self.preview = win
 end
 
+function CustomChat:findPlayer(name)
+    for _, p in ipairs(game:GetService("Players"):GetPlayers()) do
+        if p.Name:lower() == tostring(name):lower() or p.DisplayName:lower() == tostring(name):lower() then
+            return p
+        end
+    end
+    return nil
+end
+
+function CustomChat:sendNativeWhisper(targetName, msg)
+    local target = self:findPlayer(targetName)
+    if not target then
+        self:postMessage("System", "player not found: " .. tostring(targetName), self.channel)
+        return nil
+    end
+    self.whisperChannels = self.whisperChannels or {}
+    local ch = self.whisperChannels[target.Name]
+    if not ch or not ch.Parent then
+        local ok, created = pcall(function()
+            local c = Instance.new("TextChannel")
+            c.Name = "Whisper-" .. target.Name
+            c.Parent = game:GetService("TextChatService")
+            c:SetDirectChatRequester(target)
+            return c
+        end)
+        if not ok or not created then
+            self:postMessage("System", "whisper failed: " .. tostring(created), self.channel)
+            return nil
+        end
+        ch = created
+        self.whisperChannels[target.Name] = ch
+    end
+    local ok2, err = pcall(function() return ch:SendAsync(msg) end)
+    if not ok2 then
+        self:postMessage("System", "whisper send: " .. tostring(err), self.channel)
+        return nil
+    end
+    self:postMessage("→ " .. target.Name, msg, self.channel)
+    return true
+end
+
 function CustomChat:send(text)
     local name = game:GetService("Players").LocalPlayer.Name
     self._lastActivity = os.clock()
     local to, private = text:match("^%[to ([^%]]+)%]:%s*(.*)$")
     if to and private ~= "" then
-        self:postMessage("→ " .. to, private, "Hidden")
-        if self.ws then
-            pcall(function() self.ws:send("W" .. string.char(0) .. to .. string.char(0) .. private) end)
+        if self.channel == "Hidden" then
+            self:postMessage("→ " .. to, private, "Hidden")
+            if self.ws then
+                pcall(function() self.ws:send("W" .. string.char(0) .. to .. string.char(0) .. private) end)
+            end
+        else
+            self:sendNativeWhisper(to, private)
         end
         return
     end
@@ -663,8 +732,38 @@ function CustomChat:onImage(payload)
     self:renderImage(name or "?", editable, w, h)
 end
 
+function CustomChat:importNativeHistory()
+    local ec = game:GetService("CoreGui"):FindFirstChild("ExperienceChat")
+    if not ec then return 0 end
+    local key = "HiddenChannel_HistoryImported_" .. tostring(game.JobId)
+    if getgenv()[key] then return 0 end
+    getgenv()[key] = true
+    local sv = nil
+    pcall(function()
+        sv = ec.appLayout.chatWindow.contentFrame.scrollingView.bottomLockedScrollView.scrollView
+    end)
+    local n = 0
+    if sv then
+        for _, frame in ipairs(sv:GetChildren()) do
+            local tm = frame:FindFirstChild("TextMessage")
+            local prefix = tm and tm:FindFirstChild("PrefixText")
+            local body = tm and tm:FindFirstChild("BodyText")
+            if body and body.Text ~= "" then
+                local sender = "System"
+                if prefix then
+                    sender = prefix.Text:gsub("<[^>]->", ""):gsub(":%s*$", "")
+                end
+                self:postMessage(sender, body.Text, "Here")
+                n = n + 1
+            end
+        end
+    end
+    return n
+end
+
 function CustomChat:hookTopbarChat()
     local cg = game:GetService("CoreGui")
+    pcall(function() self:importNativeHistory() end)
     self.experienceChat = cg:FindFirstChild("ExperienceChat")
     if self.experienceChat then
         pcall(function() self.experienceChat.Enabled = false end)
@@ -679,6 +778,7 @@ function CustomChat:hookTopbarChat()
     end
     if not self._expWatch then
         self._expWatch = game:GetService("RunService").Heartbeat:Connect(function()
+            if self._reporting then return end
             if self.experienceChat and self.experienceChat.Enabled then
                 pcall(function() self.experienceChat.Enabled = false end)
             end
@@ -887,6 +987,36 @@ end
 
 function CustomChat:saveSettings()
     getgenv()["HiddenChannel_Settings"] = self.settings
+end
+
+function CustomChat:forwardReport()
+    local ec = self.experienceChat
+    if not ec then
+        self:postMessage("System", "ExperienceChat not found", self.channel)
+        return
+    end
+    local dots = nil
+    for _, d in ipairs(ec:GetDescendants()) do
+        if d:IsA("GuiButton") and d.Name == "DotMenu" then
+            dots = d
+            break
+        end
+    end
+    if not dots then
+        self:postMessage("System", "report button not found", self.channel)
+        return
+    end
+    self._reporting = true
+    pcall(function() ec.Enabled = true end)
+    task.delay(0.25, function()
+        pcall(function() firesignal(dots.Activated) end)
+    end)
+    task.delay(15, function()
+        self._reporting = false
+        if self.experienceChat then
+            pcall(function() self.experienceChat.Enabled = false end)
+        end
+    end)
 end
 
 function CustomChat:openSettings()

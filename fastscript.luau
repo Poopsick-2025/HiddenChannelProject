@@ -1,4 +1,7 @@
 --!nocheck
+if not game:IsLoaded() then game.Loaded:Wait() end
+if not (game.PlaceId == 15546218972 or game.PlaceId == 6884319169) then return end
+
 local cfg = getgenv().HiddenChannel_Config or {}
 getgenv()["ttsScrollView"] = getgenv()["ttsScrollView"] or {}
 
