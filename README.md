@@ -5,31 +5,20 @@ Hidden Roblox communication channels: TTS / WebSocket / Open Rooms / AnimationSp
 Made with AI. Credits of Idea: Farhat.
 Discord: agent6660 (ID 1156654667095363595).
 
-## Single-file bundle (no Python, no local server)
+## Run
 
 ```lua
 loadstring(game:HttpGet("https://raw.githubusercontent.com/Poopsick-2025/HiddenChannelProject/main/dist/hiddenchat_bundle.luau"))()
 ```
 
-The bundle embeds all modules and connects to the public Open Rooms WSS relay.
+## UI
 
-Optional config before loading:
+CustomChat (own ScreenGui) with tabs Here / Global / Hidden, command autocomplete, whisper, image preview.
 
-```lua
-getgenv().HiddenChannel_Config = {
-  Scope = "job", -- "job" | "global" | "custom"
-  Namespace = nil,
-  Slug = nil,
-  Relay = "wss://relay.open-rooms.dev/rooms/",
-  Secret = nil,
-  TTL = 86400,
-}
-```
+## Third-party
 
-## Rebuild
-
-`python compile.py` → `dist/hiddenchat_bundle.luau`.
+- Icons: [Infinity Gen Icons](https://github.com/leoerdman/Infinity-Gen-Icons) by leoerdman - MIT License.
 
 ## License
 
-MIT — public, modifiable, forkable.
+MIT.
