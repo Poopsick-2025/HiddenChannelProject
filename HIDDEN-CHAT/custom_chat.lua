@@ -84,7 +84,7 @@ function CustomChat.new(opts)
 end
 
 function CustomChat:buildGui()
-    self.gui = make("ScreenGui", { Name = "CustomChat", ResetOnSpawn = false, DisplayOrder = 20, ZIndexBehavior = Enum.ZIndexBehavior.Sibling }, getParent())
+    self.gui = make("ScreenGui", { Name = "HiddenChat", ResetOnSpawn = false, DisplayOrder = 20, ZIndexBehavior = Enum.ZIndexBehavior.Sibling }, getParent())
     self.root = make("CanvasGroup", { Name = "Root", Position = UDim2.fromOffset(8, 4), Size = UDim2.fromOffset(475, 336), BackgroundTransparency = 1 }, self.gui)
     self.window = make("Frame", { Name = "Window", Size = UDim2.fromScale(1, 1), BackgroundColor3 = BG, BackgroundTransparency = 0.3, BorderSizePixel = 0 }, self.root)
     make("UICorner", { CornerRadius = UDim.new(0, 10) }, self.window)
@@ -326,12 +326,21 @@ function CustomChat:setChannel(name)
 end
 
 
+function CustomChat:startWhisper(name)
+    if not self.input then return end
+    self.input.Text = "[to " .. tostring(name) .. "]: "
+    pcall(function() self.input:CaptureFocus() end)
+end
+
 function CustomChat:postMessage(sender, text, tabName)
     tabName = tabName or self.channel
     local list = self.lists[tabName]
     if not list then return end
     self.count = self.count + 1
-    local frame = make("Frame", { Name = tostring(sender) .. "-" .. tostring(self.count), LayoutOrder = self.count, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1 }, list)
+    local frame = make("TextButton", { Name = tostring(sender) .. "-" .. tostring(self.count), LayoutOrder = self.count, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Text = "", AutoButtonColor = false }, list)
+    frame.Activated:Connect(function()
+        self:startWhisper(tostring(sender))
+    end)
     make("UIPadding", { PaddingRight = UDim.new(0, 34) }, frame)
     local body = make("TextLabel", {
         Name = "BodyText", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
@@ -492,6 +501,14 @@ end
 function CustomChat:send(text)
     local name = game:GetService("Players").LocalPlayer.Name
     self._lastActivity = os.clock()
+    local to, private = text:match("^%[to ([^%]]+)%]:%s*(.*)$")
+    if to and private ~= "" then
+        self:postMessage("→ " .. to, private, "Hidden")
+        if self.ws then
+            pcall(function() self.ws:send("W" .. string.char(0) .. to .. string.char(0) .. private) end)
+        end
+        return
+    end
     if text:sub(1, 1) == "/" then
         local cmd, rest = text:match("^(/%S+)%s*(.*)$")
         cmd = cmd and cmd:lower() or ""
@@ -534,6 +551,10 @@ function CustomChat:send(text)
     end
     if self.channel == "Hidden" then
         self:postMessage(name, text, "Hidden")
+        if self.settings.transportMode == "anim" and self.anim then
+            pcall(function() self.anim:sendAsync(text) end)
+            return
+        end
         if self.ws then
             pcall(function() self.ws:send("M\0" .. name .. "\0" .. text) end)
         elseif self.anim then
@@ -859,10 +880,51 @@ function CustomChat:openSettings()
     self:refreshSettings()
 end
 
+function CustomChat:effectiveTransport()
+    local mode = self.settings.transportMode or "auto"
+    if mode == "auto" then
+        if self.ws and self.ws.running then return "ws" end
+        if self.anim then return "anim" end
+        return "none"
+    elseif mode == "ws" then
+        return (self.ws and self.ws.running) and "ws" or "ws-offline"
+    elseif mode == "anim" then
+        return self.anim and "anim" or "anim-missing"
+    elseif mode == "micup-tts" then
+        return getgenv().MICUP_TTS and "micup-tts" or "micup-tts-not-loaded"
+    end
+    return mode
+end
+
+function CustomChat:cycleTransport()
+    local order = { "auto", "ws", "anim", "micup-tts" }
+    local mode = self.settings.transportMode or "auto"
+    local nextMode = "auto"
+    for i, m in ipairs(order) do
+        if m == mode then
+            nextMode = order[(i % #order) + 1]
+            break
+        end
+    end
+    self.settings.transportMode = nextMode
+    self:saveSettings()
+    self:refreshSettings()
+end
+
 function CustomChat:refreshSettings()
     local rows = self.settingsRows
     if not rows then return end
     for _, c in ipairs(rows:GetChildren()) do if c:IsA("TextButton") then c:Destroy() end end
+    local eff = self:effectiveTransport()
+    local dot = (eff == "ws") and Color3.fromRGB(80, 220, 120) or ((eff == "anim") and Color3.fromRGB(230, 200, 80) or Color3.fromRGB(230, 90, 90))
+    local status = make("TextButton", {
+        Name = "TransportStatus", Size = UDim2.new(1, 0, 0, 26), BackgroundColor3 = SURFACE, BorderSizePixel = 0,
+        Text = "● " .. eff .. "  |  mode: " .. tostring(self.settings.transportMode or "auto"),
+        TextColor3 = dot, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 12,
+    }, rows)
+    setFont(status, Enum.FontWeight.Medium)
+    make("UICorner", { CornerRadius = UDim.new(0, 5) }, status)
+    status.Activated:Connect(function() self:cycleTransport() end)
     for _, def in ipairs({ { key = "compact", label = "Compact" }, { key = "images", label = "Show Images" } }) do
         local on = self.settings[def.key] == true
         local item = make("TextButton", { Name = def.key, Size = UDim2.new(1, 0, 0, 26), BackgroundColor3 = on and Color3.fromRGB(40, 70, 50) or SURFACE, BorderSizePixel = 0, Text = (on and "[x] " or "[ ] ") .. def.label, TextColor3 = FG, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 12 }, rows)
