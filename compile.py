@@ -15,7 +15,6 @@ MODULES = [
     "CORE/p2p_replicator.luau",
     "CORE/tts_p2p.luau",
     "AnimDATA/anim_channel.luau",
-    "HIDDEN-CHAT/hidden_chat.lua",
     "HIDDEN-CHAT/custom_chat.lua",
     "CORE/ui_assets.lua",
     "HIDDEN-CHAT/file_explorer.luau",

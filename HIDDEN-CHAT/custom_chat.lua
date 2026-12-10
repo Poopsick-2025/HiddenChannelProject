@@ -668,6 +668,21 @@ function CustomChat:hookTopbarChat()
     self.experienceChat = cg:FindFirstChild("ExperienceChat")
     if self.experienceChat then
         pcall(function() self.experienceChat.Enabled = false end)
+        local app = self.experienceChat:FindFirstChild("appLayout")
+        local row = app and app:FindFirstChild("chatInputRow")
+        if row then
+            for _, nm in ipairs({ "HiddenChatAttach", "HiddenChatInput", "HiddenChatSend" }) do
+                local inst = row:FindFirstChild(nm)
+                if inst then pcall(function() inst:Destroy() end) end
+            end
+        end
+    end
+    if not self._expWatch then
+        self._expWatch = game:GetService("RunService").Heartbeat:Connect(function()
+            if self.experienceChat and self.experienceChat.Enabled then
+                pcall(function() self.experienceChat.Enabled = false end)
+            end
+        end)
     end
     local top = cg:FindFirstChild("TopBarApp")
     local button = nil
@@ -772,6 +787,19 @@ function CustomChat:onRawImage(name, payload)
 end
 
 function CustomChat:bindChannels()
+    if self.anim then
+        local ok, conn = pcall(function() return self.anim:connect() end)
+        if ok and conn then
+            self._animConn = conn
+            conn.OnMessage:Connect(function(player, text)
+                if player ~= game:GetService("Players").LocalPlayer then
+                    local sender = "Player"
+                    pcall(function() sender = player and player.Name or "Player" end)
+                    self:onMessage(sender .. string.char(0) .. tostring(text), "anim")
+                end
+            end)
+        end
+    end
     if self.ws then
         self.ws:listen("M", function(text) if self:canReceive() then self:onMessage(text, "ws") end end)
         self.ws:listen("I", function(text) if self:canReceive() then self:onImage(text) end end)
