@@ -503,10 +503,14 @@ function CustomChat:sendNative(text)
         ok, err = pcall(function() return tcs:SendUniverseChatMessageAsync(text, "") end)
     end
     if not ok and ch then
-        local okInternal, errInternal = pcall(function() return ch:SendInternalAsync(text) end)
         local okAsync, errAsync = pcall(function() return ch:SendAsync(text) end)
-        ok = okInternal or okAsync
-        err = ok and nil or (tostring(errInternal) .. " / " .. tostring(errAsync))
+        if okAsync then
+            ok, err = true, nil
+        else
+            local okInternal, errInternal = pcall(function() return ch:SendInternalAsync(text) end)
+            ok = okInternal
+            err = okInternal and nil or (tostring(errAsync) .. " / " .. tostring(errInternal))
+        end
     end
     if not ok then
         self:postMessage("System", "send failed: " .. tostring(err), self.channel)
