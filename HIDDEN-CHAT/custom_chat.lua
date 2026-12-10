@@ -71,11 +71,13 @@ function CustomChat.new(opts)
         compact = saved.compact ~= false,
         images = saved.images ~= false,
         syncLogs = saved.syncLogs ~= false,
+        blockEscMenu = saved.blockEscMenu == true,
 
     }
     getgenv()["ttsScrollView"] = getgenv()["ttsScrollView"] or {}
     self.log = getgenv()["ttsScrollView"]
     self:buildGui()
+    self:applyEscBlock()
     self:bindChannels()
     self:hookTopbarChat()
     self:startFade()
@@ -188,8 +190,10 @@ function CustomChat:buildGui()
     end
     applyIcon(gear, "settings", "⚙")
 
-    local menuBtn = make("TextButton", { Name = "Menu", Size = UDim2.fromOffset(28, 28), Position = UDim2.new(1, -66, 0, 6), BackgroundTransparency = 1, Text = "...", TextColor3 = FG, TextSize = 18 }, self.window)
-    local drop = make("Frame", { Name = "MenuDrop", Size = UDim2.fromOffset(120, 62), Position = UDim2.new(1, -126, 0, 36), BackgroundColor3 = BG, BorderSizePixel = 1, BorderColor3 = Color3.fromRGB(60, 60, 70), Visible = false, ZIndex = 20 }, self.window)
+    local menuBtn = make("TextButton", { Name = "Menu", Size = UDim2.fromOffset(28, 24), Position = UDim2.new(1, -32, 0, 42), BackgroundTransparency = 1, Text = "...", TextColor3 = FG, TextSize = 18, ZIndex = 19 }, self.window)
+    self._menuBtn = menuBtn
+    self._gearBtn = gear
+    local drop = make("Frame", { Name = "MenuDrop", Size = UDim2.fromOffset(120, 34), Position = UDim2.new(1, -126, 0, 66), BackgroundColor3 = BG, BorderSizePixel = 1, BorderColor3 = Color3.fromRGB(60, 60, 70), Visible = false, ZIndex = 20 }, self.window)
     make("UICorner", { CornerRadius = UDim.new(0, 8) }, drop)
     make("UIListLayout", { Padding = UDim.new(0, 2) }, drop)
     make("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4), PaddingLeft = UDim.new(0, 4), PaddingRight = UDim.new(0, 4) }, drop)
@@ -200,10 +204,6 @@ function CustomChat:buildGui()
         item.Activated:Connect(cb)
         return item
     end
-    menuItem("Settings", function()
-        drop.Visible = false
-        self:openSettings()
-    end)
     menuItem("Report", function()
         drop.Visible = false
         self:forwardReport()
@@ -346,6 +346,15 @@ function CustomChat:setChannel(name)
     end
     if self._attachBtn then
         self._attachBtn.Visible = (name == "Hidden")
+    end
+    if self._gearBtn then
+        self._gearBtn.Visible = (name == "Hidden")
+    end
+    if self._menuBtn then
+        self._menuBtn.Visible = (name ~= "Hidden")
+        if self._menuBtn.Visible and self.menuDrop then
+            self.menuDrop.Visible = false
+        end
     end
 end
 
@@ -537,24 +546,7 @@ function CustomChat:sendNativeWhisper(targetName, msg)
         self:postMessage("System", "player not found: " .. tostring(targetName), self.channel)
         return nil
     end
-    self.whisperChannels = self.whisperChannels or {}
-    local ch = self.whisperChannels[target.Name]
-    if not ch or not ch.Parent then
-        local ok, created = pcall(function()
-            local c = Instance.new("TextChannel")
-            c.Name = "Whisper-" .. target.Name
-            c.Parent = game:GetService("TextChatService")
-            c:SetDirectChatRequester(target)
-            return c
-        end)
-        if not ok or not created then
-            self:postMessage("System", "whisper failed: " .. tostring(created), self.channel)
-            return nil
-        end
-        ch = created
-        self.whisperChannels[target.Name] = ch
-    end
-    local ok2, err = pcall(function() return ch:SendAsync(msg) end)
+    local ok2, err = pcall(function() return game:GetService("Players"):WhisperChat(msg, target) end)
     if not ok2 then
         self:postMessage("System", "whisper send: " .. tostring(err), self.channel)
         return nil
@@ -753,7 +745,13 @@ function CustomChat:importNativeHistory()
                 if prefix then
                     sender = prefix.Text:gsub("<[^>]->", ""):gsub(":%s*$", "")
                 end
-                self:postMessage(sender, body.Text, "Here")
+                local plain = body.Text:gsub("<[^>]->", "")
+                local lead = sender .. ":"
+                if sender ~= "System" and plain:sub(1, #lead) == lead then
+                    plain = plain:sub(#lead + 1):gsub("^%s+", "")
+                end
+                plain = plain:gsub("&apos;", "'"):gsub("&quot;", '"'):gsub("&lt;", "<"):gsub("&gt;", ">"):gsub("&amp;", "&")
+                self:postMessage(sender, plain, "Here")
                 n = n + 1
             end
         end
@@ -985,6 +983,22 @@ function CustomChat:startFade()
     end)
 end
 
+function CustomChat:applyEscBlock()
+    local gs = game:GetService("GuiService")
+    if self.settings.blockEscMenu then
+        if not self._menuConn then
+            self._menuConn = gs.MenuOpened:Connect(function()
+                pcall(function() gs:SetMenuIsOpen(false) end)
+            end)
+        end
+    else
+        if self._menuConn then
+            pcall(function() self._menuConn:Disconnect() end)
+            self._menuConn = nil
+        end
+    end
+end
+
 function CustomChat:saveSettings()
     getgenv()["HiddenChannel_Settings"] = self.settings
 end
@@ -1083,7 +1097,7 @@ function CustomChat:refreshSettings()
     setFont(status, Enum.FontWeight.Medium)
     make("UICorner", { CornerRadius = UDim.new(0, 5) }, status)
     status.Activated:Connect(function() self:cycleTransport() end)
-    for _, def in ipairs({ { key = "compact", label = "Compact" }, { key = "images", label = "Show Images" } }) do
+    for _, def in ipairs({ { key = "compact", label = "Compact" }, { key = "images", label = "Show Images" }, { key = "blockEscMenu", label = "Block ESC Menu" } }) do
         local on = self.settings[def.key] == true
         local item = make("TextButton", { Name = def.key, Size = UDim2.new(1, 0, 0, 26), BackgroundColor3 = on and Color3.fromRGB(40, 70, 50) or SURFACE, BorderSizePixel = 0, Text = (on and "[x] " or "[ ] ") .. def.label, TextColor3 = FG, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 12 }, rows)
         setFont(item, Enum.FontWeight.Medium)
@@ -1091,6 +1105,9 @@ function CustomChat:refreshSettings()
         item.Activated:Connect(function()
             self.settings[def.key] = not self.settings[def.key]
             self:saveSettings()
+            if def.key == "blockEscMenu" then
+                self:applyEscBlock()
+            end
             self:refreshSettings()
         end)
     end
