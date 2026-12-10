@@ -196,29 +196,8 @@ function CustomChat:buildGui()
     end
     applyIcon(gear, "settings", "⚙")
 
-    local menuBtn = make("TextButton", { Name = "Menu", Size = UDim2.fromOffset(28, 24), Position = UDim2.new(1, -32, 0, 42), BackgroundTransparency = 1, Text = "...", TextColor3 = FG, TextSize = 18, ZIndex = 19 }, self.window)
-    self._menuBtn = menuBtn
     self._gearBtn = gear
-    local drop = make("Frame", { Name = "MenuDrop", Size = UDim2.fromOffset(120, 34), Position = UDim2.new(1, -126, 0, 66), BackgroundColor3 = BG, BorderSizePixel = 1, BorderColor3 = Color3.fromRGB(60, 60, 70), Visible = false, ZIndex = 20 }, self.window)
-    make("UICorner", { CornerRadius = UDim.new(0, 8) }, drop)
-    make("UIListLayout", { Padding = UDim.new(0, 2) }, drop)
-    make("UIPadding", { PaddingTop = UDim.new(0, 4), PaddingBottom = UDim.new(0, 4), PaddingLeft = UDim.new(0, 4), PaddingRight = UDim.new(0, 4) }, drop)
-    local function menuItem(label, cb)
-        local item = make("TextButton", { Name = label, Size = UDim2.new(1, 0, 0, 24), BackgroundColor3 = SURFACE, BorderSizePixel = 0, Text = label, TextColor3 = FG, TextSize = 12, ZIndex = 21 }, drop)
-        setFont(item, Enum.FontWeight.Medium)
-        make("UICorner", { CornerRadius = UDim.new(0, 5) }, item)
-        item.Activated:Connect(cb)
-        return item
-    end
-    self.menuDrop = drop
-    self.menuBtn = menuBtn
-    menuItem("Report", function()
-        drop.Visible = false
-        self:forwardReport()
-    end)
-    menuBtn.Activated:Connect(function()
-        drop.Visible = not drop.Visible
-    end)
+
     applyIcon(attach, "attach", "📎")
     if self.icons.send then
         local sendLabel = sendBtn:FindFirstChild("Icon")
@@ -502,7 +481,8 @@ function CustomChat:openPreviewWindow(name, editable, w, h)
             img.Position = UDim2.new(0.5, pan.X, 0.5, pan.Y)
         end)
         if zoomBtn then
-            zoomBtn.Text = "Zoom " .. tostring(zoom) .. "x"
+            local shown = math.floor(zoom * 100 + 0.5) / 100
+            zoomBtn.Text = "Zoom " .. string.format("%.2g", shown) .. "x"
         end
     end
     zoomBtn = make("TextButton", { Size = UDim2.fromOffset(70, 24), Position = UDim2.new(0, 202, 1, -34), BackgroundColor3 = SURFACE, Text = "Zoom 1x", TextColor3 = FG, TextSize = 12, BorderSizePixel = 0, ZIndex = 31 }, win)
@@ -1016,11 +996,17 @@ function CustomChat:bindChannels()
                     name = msg.TextSource.DisplayName or msg.TextSource.Name or name
                 end
             end)
+            if name == "" and msg.PrefixText and msg.PrefixText ~= "" then
+                name = msg.PrefixText:gsub("<[^>]->", ""):gsub(":%s*$", "")
+            end
             if name == "" then
                 name = "System"
             end
             local verified = false
-            pcall(function() verified = msg.Verified == true end)
+            local okV, vVal = pcall(gethiddenproperty, msg, "Verified")
+            if okV then
+                verified = vVal == true
+            end
             local text = msg.Text or ""
             local rewritten = nil
             pcall(function()
@@ -1108,35 +1094,6 @@ end
 
 function CustomChat:saveSettings()
     getgenv()["HiddenChannel_Settings"] = self.settings
-end
-
-function CustomChat:forwardReport()
-    local gs = game:GetService("GuiService")
-    local ok = pcall(function() gs:SetMenuIsOpen(true) end)
-    if not ok then
-        self:postMessage("System", "cannot open menu", self.channel)
-        return
-    end
-    task.delay(0.5, function()
-        local rg = game:GetService("CoreGui"):FindFirstChild("RobloxGui")
-        local tab = nil
-        if rg then
-            for _, d in ipairs(rg:GetDescendants()) do
-                if d.Name == "ReportAbuseTab" then
-                    tab = d
-                    break
-                end
-            end
-        end
-        if not tab then
-            return
-        end
-        local target = tab
-        if tab:IsA("TextLabel") then
-            target = tab.Parent
-        end
-        pcall(function() firesignal(target.Activated) end)
-    end)
 end
 
 function CustomChat:openSettings()
