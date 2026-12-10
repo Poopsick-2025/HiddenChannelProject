@@ -353,7 +353,7 @@ function CustomChat:renderImage(name, editable, w, h)
     if not list or not editable then return end
     self.count = self.count + 1
     local frame = make("Frame", { Name = "Image-" .. tostring(self.count), LayoutOrder = self.count, Size = UDim2.new(1, 0, 0, 18), BackgroundTransparency = 1 }, list)
-    local toggle = make("TextButton", { Name = "ImageToggle", Size = UDim2.new(1, 0, 0, 18), BackgroundTransparency = 1, Text = tostring(name) .. ": [Image]", TextColor3 = Color3.fromRGB(225, 225, 235), TextSize = 16, TextXAlignment = Enum.TextXAlignment.Left }, frame)
+    local toggle = make("TextButton", { Name = "ImageToggle", Size = UDim2.new(1, 0, 0, 18), BackgroundTransparency = 1, RichText = true, Text = '<font color="' .. colorFor(tostring(name)) .. '">' .. tostring(name) .. ':</font> [Image]', TextColor3 = Color3.fromRGB(225, 225, 235), TextSize = 16, TextXAlignment = Enum.TextXAlignment.Left }, frame)
     setFont(toggle, Enum.FontWeight.Medium)
     local scale = math.min(180 / math.max(1, w), 180 / math.max(1, h))
     local imgH = math.max(1, h * scale)
@@ -370,7 +370,7 @@ function CustomChat:renderImage(name, editable, w, h)
         img.Visible = opened
         openBtn.Visible = opened
         frame.Size = UDim2.new(1, 0, 0, opened and (22 + imgH) or 18)
-        toggle.Text = tostring(name) .. (opened and ": [Image -]" or ": [Image]")
+        toggle.Text = '<font color="' .. colorFor(tostring(name)) .. '">' .. tostring(name) .. ':</font> ' .. (opened and "[Image -]" or "[Image]")
     end)
 end
 
@@ -390,7 +390,8 @@ function CustomChat:openPreviewWindow(name, editable, w, h)
     setFont(title, Enum.FontWeight.Bold)
     local close = make("TextButton", { Size = UDim2.fromOffset(22, 20), Position = UDim2.new(1, -28, 0, 4), BackgroundColor3 = Color3.fromRGB(200, 48, 48), Text = "X", TextColor3 = FG, TextSize = 12, BorderSizePixel = 0, ZIndex = 31 }, win)
     close.Activated:Connect(function() win:Destroy(); self.preview = nil end)
-    local img = make("ImageLabel", { Name = "Big", Size = UDim2.new(1, -20, 1, -90), Position = UDim2.fromOffset(10, 30), BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Fit, ZIndex = 31 }, win)
+    local view = make("Frame", { Name = "View", Size = UDim2.new(1, -20, 1, -90), Position = UDim2.fromOffset(10, 30), BackgroundTransparency = 1, ClipsDescendants = true, ZIndex = 31 }, win)
+    local img = make("ImageLabel", { Name = "Big", Size = UDim2.fromScale(1, 1), BackgroundTransparency = 1, ScaleType = Enum.ScaleType.Fit, ZIndex = 31 }, view)
     pcall(function() img.ResampleMode = Enum.ResamplerMode.Pixelated end)
     pcall(function() img.ImageContent = Content.fromObject(editable) end)
     local status = make("TextLabel", { Size = UDim2.new(1, -20, 0, 16), Position = UDim2.new(0, 10, 1, -52), BackgroundTransparency = 1, Text = "", TextColor3 = DIM, TextSize = 11, ZIndex = 31 }, win)
@@ -419,6 +420,54 @@ function CustomChat:openPreviewWindow(name, editable, w, h)
         local pixel = img.ResampleMode == Enum.ResamplerMode.Pixelated
         pcall(function() img.ResampleMode = pixel and Enum.ResamplerMode.Default or Enum.ResamplerMode.Pixelated end)
         smooth.Text = pixel and "Pixelate" or "Smooth"
+    end)
+    local zoom = 1
+    local pan = Vector2.new(0, 0)
+    local zoomBtn
+    local function applyZoom()
+        pcall(function()
+            img.AnchorPoint = Vector2.new(0.5, 0.5)
+            img.Size = UDim2.fromScale(zoom, zoom)
+            img.Position = UDim2.new(0.5, pan.X, 0.5, pan.Y)
+        end)
+        if zoomBtn then
+            zoomBtn.Text = "Zoom " .. tostring(zoom) .. "x"
+        end
+    end
+    zoomBtn = make("TextButton", { Size = UDim2.fromOffset(70, 24), Position = UDim2.new(0, 202, 1, -34), BackgroundColor3 = SURFACE, Text = "Zoom 1x", TextColor3 = FG, TextSize = 12, BorderSizePixel = 0, ZIndex = 31 }, win)
+    zoomBtn.Activated:Connect(function()
+        zoom = (zoom >= 8) and 1 or math.min(8, zoom * 2)
+        pan = Vector2.new(0, 0)
+        applyZoom()
+    end)
+    local draggingImg, dragStart, panStart = false, nil, nil
+    view.InputBegan:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+            draggingImg = true
+            dragStart = input.Position
+            panStart = pan
+            input.Changed:Connect(function()
+                if input.UserInputState == Enum.UserInputState.End then draggingImg = false end
+            end)
+        end
+    end)
+    view.InputChanged:Connect(function(input)
+        if input.UserInputType == Enum.UserInputType.MouseWheel then
+            zoom = math.clamp(zoom + input.Position.Z * 0.5, 1, 8)
+            applyZoom()
+        elseif draggingImg and zoom > 1 and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+            local d = input.Position - dragStart
+            pan = panStart + Vector2.new(d.X, d.Y)
+            applyZoom()
+        end
+    end)
+    pcall(function()
+        view.TouchPinch:Connect(function(touchPositions, scale, velocity, state)
+            if state == Enum.UserInputState.Change then
+                zoom = math.clamp(1 + (scale - 1) * 2, 1, 8)
+                applyZoom()
+            end
+        end)
     end)
     local dragging, start, origin = false, nil, nil
     title.InputBegan:Connect(function(input)
