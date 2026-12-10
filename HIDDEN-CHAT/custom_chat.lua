@@ -71,13 +71,19 @@ function CustomChat.new(opts)
         compact = saved.compact ~= false,
         images = saved.images ~= false,
         syncLogs = saved.syncLogs ~= false,
-        blockEscMenu = saved.blockEscMenu == true,
 
     }
-    getgenv()["ttsScrollView"] = getgenv()["ttsScrollView"] or {}
-    self.log = getgenv()["ttsScrollView"]
+    local stored = getgenv()["HiddenChannel_Log"]
+    if type(stored) ~= "table" or stored.placeId ~= game.PlaceId or stored.jobId ~= game.JobId then
+        stored = { placeId = game.PlaceId, jobId = game.JobId, entries = {} }
+        getgenv()["HiddenChannel_Log"] = stored
+    end
+    self.logStore = stored
+    self.log = stored.entries
+    getgenv()["ttsScrollView"] = self.log
     self:buildGui()
-    self:applyEscBlock()
+    self:restoreLog()
+    self:applyMenuHide()
     self:bindChannels()
     self:hookTopbarChat()
     self:startFade()
@@ -316,6 +322,14 @@ function CustomChat:findNativeChannel()
     return nil
 end
 
+function CustomChat:restoreLog()
+    for _, e in ipairs(self.log) do
+        if e.channel ~= "Hidden" and e.sender and e.text then
+            pcall(function() self:postMessage(e.sender, e.text, e.channel or "Here") end)
+        end
+    end
+end
+
 function CustomChat:clearTab(tabName)
     tabName = tabName or self.channel
     local list = self.lists[tabName]
@@ -361,7 +375,17 @@ end
 
 function CustomChat:startWhisper(name)
     if not self.input then return end
-    self.input.Text = "[to " .. tostring(name) .. "]: "
+    local lp = game:GetService("Players").LocalPlayer
+    local label = tostring(name)
+    if label == "System" or label == lp.Name or label == lp.DisplayName then
+        self:postMessage("System", "cannot whisper to " .. label, self.channel)
+        return
+    end
+    if not self:findPlayer(label) then
+        self:postMessage("System", "player not found: " .. label, self.channel)
+        return
+    end
+    self.input.Text = "[to " .. label .. "]: "
     pcall(function() self.input:CaptureFocus() end)
 end
 
@@ -371,9 +395,12 @@ function CustomChat:postMessage(sender, text, tabName)
     if not list then return end
     self.count = self.count + 1
     local frame = make("TextButton", { Name = tostring(sender) .. "-" .. tostring(self.count), LayoutOrder = self.count, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Text = "", AutoButtonColor = false }, list)
-    frame.Activated:Connect(function()
-        self:startWhisper(tostring(sender))
-    end)
+    local lp = game:GetService("Players").LocalPlayer
+    if tostring(sender) ~= "System" and tostring(sender) ~= lp.Name and self:findPlayer(tostring(sender)) then
+        frame.Activated:Connect(function()
+            self:startWhisper(tostring(sender))
+        end)
+    end
     make("UIPadding", { PaddingRight = UDim.new(0, 34) }, frame)
     local body = make("TextLabel", {
         Name = "BodyText", Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y,
@@ -395,7 +422,7 @@ function CustomChat:renderImage(name, editable, w, h)
     if not list or not editable then return end
     self.count = self.count + 1
     local frame = make("Frame", { Name = "Image-" .. tostring(self.count), LayoutOrder = self.count, Size = UDim2.new(1, 0, 0, 18), BackgroundTransparency = 1 }, list)
-    local toggle = make("TextButton", { Name = "ImageToggle", Size = UDim2.new(1, 0, 0, 18), BackgroundTransparency = 1, RichText = true, Text = '<font color="' .. colorFor(tostring(name)) .. '">' .. tostring(name) .. ':</font> [Image]', TextColor3 = Color3.fromRGB(225, 225, 235), TextSize = 16, TextXAlignment = Enum.TextXAlignment.Left }, frame)
+    local toggle = make("TextButton", { Name = "ImageToggle", Size = UDim2.new(1, 0, 0, 18), BackgroundTransparency = 1, RichText = true, Text = '<font color="' .. colorFor(tostring(name)) .. '">' .. tostring(name) .. ':</font> [Image]', TextColor3 = FG, TextSize = self.settings.compact and 16 or 18, TextStrokeTransparency = 0.5, TextXAlignment = Enum.TextXAlignment.Left }, frame)
     setFont(toggle, Enum.FontWeight.Medium)
     local scale = math.min(180 / math.max(1, w), 180 / math.max(1, h))
     local imgH = math.max(1, h * scale)
@@ -477,8 +504,16 @@ function CustomChat:openPreviewWindow(name, editable, w, h)
         end
     end
     zoomBtn = make("TextButton", { Size = UDim2.fromOffset(70, 24), Position = UDim2.new(0, 202, 1, -34), BackgroundColor3 = SURFACE, Text = "Zoom 1x", TextColor3 = FG, TextSize = 12, BorderSizePixel = 0, ZIndex = 31 }, win)
+    local zoomSteps = { 0.1, 0.25, 0.5, 1, 2, 4, 8 }
     zoomBtn.Activated:Connect(function()
-        zoom = (zoom >= 8) and 1 or math.min(8, zoom * 2)
+        local nextZoom = 0.1
+        for i, step in ipairs(zoomSteps) do
+            if step > zoom + 0.001 then
+                nextZoom = step
+                break
+            end
+        end
+        zoom = nextZoom
         pan = Vector2.new(0, 0)
         applyZoom()
     end)
@@ -495,7 +530,7 @@ function CustomChat:openPreviewWindow(name, editable, w, h)
     end)
     view.InputChanged:Connect(function(input)
         if input.UserInputType == Enum.UserInputType.MouseWheel then
-            zoom = math.clamp(zoom + input.Position.Z * 0.5, 1, 8)
+            zoom = math.clamp(zoom + input.Position.Z * 0.1, 0.1, 8)
             applyZoom()
         elseif draggingImg and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
             local d = input.Position - dragStart
@@ -503,10 +538,31 @@ function CustomChat:openPreviewWindow(name, editable, w, h)
             applyZoom()
         end
     end)
+    local cas = game:GetService("ContextActionService")
+    local uis = game:GetService("UserInputService")
+    pcall(function()
+        cas:BindActionAtPriority("HiddenChatPreviewSink", function(_, state, input)
+            if not win.Parent then
+                return Enum.ContextActionResult.Pass
+            end
+            local mouse = uis:GetMouseLocation()
+            local pos = view.AbsolutePosition
+            local size = view.AbsoluteSize
+            if mouse.X < pos.X or mouse.X > pos.X + size.X or mouse.Y < pos.Y or mouse.Y > pos.Y + size.Y then
+                return Enum.ContextActionResult.Pass
+            end
+            if input.UserInputType == Enum.UserInputType.MouseWheel then
+                zoom = math.clamp(zoom + input.Position.Z * 0.1, 0.1, 8)
+                applyZoom()
+                return Enum.ContextActionResult.Sink
+            end
+            return Enum.ContextActionResult.Pass
+        end, false, 3000, Enum.UserInputType.MouseWheel)
+    end)
     pcall(function()
         view.TouchPinch:Connect(function(touchPositions, scale, velocity, state)
             if state == Enum.UserInputState.Change then
-                zoom = math.clamp(1 + (scale - 1) * 2, 1, 8)
+                zoom = math.clamp(zoom * scale, 0.1, 8)
                 applyZoom()
             end
         end)
@@ -546,12 +602,16 @@ function CustomChat:sendNativeWhisper(targetName, msg)
         self:postMessage("System", "player not found: " .. tostring(targetName), self.channel)
         return nil
     end
+    if target == game:GetService("Players").LocalPlayer then
+        self:postMessage("System", "cannot whisper to yourself", self.channel)
+        return nil
+    end
     local ok2, err = pcall(function() return game:GetService("Players"):WhisperChat(msg, target) end)
     if not ok2 then
         self:postMessage("System", "whisper send: " .. tostring(err), self.channel)
         return nil
     end
-    self:postMessage("→ " .. target.Name, msg, self.channel)
+    self:postMessage("you", "→ " .. target.Name .. ": " .. msg, self.channel)
     return true
 end
 
@@ -561,9 +621,10 @@ function CustomChat:send(text)
     local to, private = text:match("^%[to ([^%]]+)%]:%s*(.*)$")
     if to and private ~= "" then
         if self.channel == "Hidden" then
-            self:postMessage("→ " .. to, private, "Hidden")
+            self:postMessage("you", "→ " .. to .. ": " .. private, "Hidden")
             if self.ws then
-                pcall(function() self.ws:send("W" .. string.char(0) .. to .. string.char(0) .. private) end)
+                local me = game:GetService("Players").LocalPlayer.Name
+                pcall(function() self.ws:send("W" .. string.char(0) .. to .. string.char(0) .. me .. string.char(0) .. private) end)
             end
         else
             self:sendNativeWhisper(to, private)
@@ -579,9 +640,10 @@ function CustomChat:send(text)
                 self:postMessage("System", "usage: /w <player> <message>", "Hidden")
                 return
             end
-            self:postMessage("→ " .. target, msg, "Hidden")
+            self:postMessage("you", "→ " .. target .. ": " .. msg, "Hidden")
             if self.ws then
-                pcall(function() self.ws:send("W\0" .. target .. "\0" .. msg) end)
+                local me = game:GetService("Players").LocalPlayer.Name
+                pcall(function() self.ws:send("W" .. string.char(0) .. target .. string.char(0) .. me .. string.char(0) .. msg) end)
             end
             return
         end
@@ -612,6 +674,10 @@ function CustomChat:send(text)
     end
     if self.channel == "Hidden" then
         self:postMessage(name, text, "Hidden")
+        if self.settings.transportMode == "micup-tts" and getgenv().MICUP_TTS then
+            pcall(function() getgenv().MICUP_TTS:send("M" .. string.char(0) .. name .. string.char(0) .. text) end)
+            return
+        end
         if self.settings.transportMode == "anim" and self.anim then
             pcall(function() self.anim:sendAsync(text) end)
             return
@@ -906,11 +972,15 @@ function CustomChat:bindChannels()
             if not self:canReceive() then return end
             local body = payload
             if body:sub(1, 2) == "W" .. string.char(0) then body = body:sub(3) end
-            local target, msg = body:match("^([^\0]*)\0(.*)$")
+            local target, sender, msg = body:match("^([^\0]*)\0([^\0]*)\0(.*)$")
+            if not target then
+                target, msg = body:match("^([^\0]*)\0(.*)$")
+                sender = "Whisper"
+            end
             if not target or not msg then return end
             local me = game:GetService("Players").LocalPlayer.Name
             if target:lower() == me:lower() then
-                self:postMessage("Whisper", msg, "Hidden")
+                self:postMessage(tostring(sender), "[whisper] " .. msg, "Hidden")
             end
         end)
         local prevZip = self.ws.onZip
@@ -983,20 +1053,23 @@ function CustomChat:startFade()
     end)
 end
 
-function CustomChat:applyEscBlock()
+function CustomChat:applyMenuHide()
     local gs = game:GetService("GuiService")
-    if self.settings.blockEscMenu then
-        if not self._menuConn then
-            self._menuConn = gs.MenuOpened:Connect(function()
-                pcall(function() gs:SetMenuIsOpen(false) end)
-            end)
-        end
-    else
-        if self._menuConn then
-            pcall(function() self._menuConn:Disconnect() end)
-            self._menuConn = nil
-        end
+    if self._menuOpenConn then
+        return
     end
+    self._menuOpenConn = gs.MenuOpened:Connect(function()
+        if self.gui then
+            self._guiWasEnabled = self.gui.Enabled
+            self.gui.Enabled = false
+        end
+    end)
+    self._menuCloseConn = gs.MenuClosed:Connect(function()
+        if self.gui and self._guiWasEnabled ~= nil then
+            self.gui.Enabled = self._guiWasEnabled
+            self._guiWasEnabled = nil
+        end
+    end)
 end
 
 function CustomChat:saveSettings()
@@ -1004,32 +1077,31 @@ function CustomChat:saveSettings()
 end
 
 function CustomChat:forwardReport()
-    local ec = self.experienceChat
-    if not ec then
-        self:postMessage("System", "ExperienceChat not found", self.channel)
+    local gs = game:GetService("GuiService")
+    local ok = pcall(function() gs:SetMenuIsOpen(true) end)
+    if not ok then
+        self:postMessage("System", "cannot open menu", self.channel)
         return
     end
-    local dots = nil
-    for _, d in ipairs(ec:GetDescendants()) do
-        if d:IsA("GuiButton") and d.Name == "DotMenu" then
-            dots = d
-            break
+    task.delay(0.5, function()
+        local rg = game:GetService("CoreGui"):FindFirstChild("RobloxGui")
+        local tab = nil
+        if rg then
+            for _, d in ipairs(rg:GetDescendants()) do
+                if d.Name == "ReportAbuseTab" then
+                    tab = d
+                    break
+                end
+            end
         end
-    end
-    if not dots then
-        self:postMessage("System", "report button not found", self.channel)
-        return
-    end
-    self._reporting = true
-    pcall(function() ec.Enabled = true end)
-    task.delay(0.25, function()
-        pcall(function() firesignal(dots.Activated) end)
-    end)
-    task.delay(15, function()
-        self._reporting = false
-        if self.experienceChat then
-            pcall(function() self.experienceChat.Enabled = false end)
+        if not tab then
+            return
         end
+        local target = tab
+        if tab:IsA("TextLabel") then
+            target = tab.Parent
+        end
+        pcall(function() firesignal(target.Activated) end)
     end)
 end
 
@@ -1097,7 +1169,7 @@ function CustomChat:refreshSettings()
     setFont(status, Enum.FontWeight.Medium)
     make("UICorner", { CornerRadius = UDim.new(0, 5) }, status)
     status.Activated:Connect(function() self:cycleTransport() end)
-    for _, def in ipairs({ { key = "compact", label = "Compact" }, { key = "images", label = "Show Images" }, { key = "blockEscMenu", label = "Block ESC Menu" } }) do
+    for _, def in ipairs({ { key = "compact", label = "Compact" }, { key = "images", label = "Show Images" } }) do
         local on = self.settings[def.key] == true
         local item = make("TextButton", { Name = def.key, Size = UDim2.new(1, 0, 0, 26), BackgroundColor3 = on and Color3.fromRGB(40, 70, 50) or SURFACE, BorderSizePixel = 0, Text = (on and "[x] " or "[ ] ") .. def.label, TextColor3 = FG, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 12 }, rows)
         setFont(item, Enum.FontWeight.Medium)
@@ -1106,7 +1178,7 @@ function CustomChat:refreshSettings()
             self.settings[def.key] = not self.settings[def.key]
             self:saveSettings()
             if def.key == "blockEscMenu" then
-                self:applyEscBlock()
+                self:applyMenuHide()
             end
             self:refreshSettings()
         end)

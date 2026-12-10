@@ -72,17 +72,31 @@ end
 
 function OpenRooms:start()
     if self.running then return self end
+    self.stopped = false
+    self:connectOnce()
+    return self
+end
+
+function OpenRooms:connectOnce()
+    if self.stopped then return end
     local url = self.relay .. self.namespace
     local ok, ws = pcall(function() return WebSocket.connect(url) end)
-    if not ok or not ws then return nil, "connect_failed:" .. tostring(ws) end
+    if not ok or not ws then
+        task.delay(3, function() self:connectOnce() end)
+        return
+    end
     self.ws = ws
     self.running = true
+    self.ready = false
     ws.OnMessage:Connect(function(raw)
         self:onFrame(raw)
     end)
     ws.OnClose:Connect(function()
         self.running = false
         self.ready = false
+        if not self.stopped then
+            task.delay(2, function() self:connectOnce() end)
+        end
     end)
     local hello = jsonEncode({ type = "hello", slug = self.slug })
     if hello then pcall(function() ws:Send(hello) end) end
@@ -93,10 +107,10 @@ function OpenRooms:start()
         local auth = "AUTH\0" .. self.slug .. "\0" .. exp .. "\0" .. nonce .. "\0" .. sig
         self:send(auth)
     end
-    return self
 end
 
 function OpenRooms:stop()
+    self.stopped = true
     if self.ws then pcall(function() self.ws:Close() end) end
     self.running = false
     self.ready = false
