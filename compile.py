@@ -116,7 +116,7 @@ local ENV = load("CORE/ENV.luau")
 getgenv().ZIP_MODULE = load("CORE/zip_codec.luau")
 getgenv().CHUNK_MODULE = load("CORE/chunker.luau")
 local WS = load("CORE/openrooms_channel.luau")
-local H = load("HIDDEN-CHAT/hidden_chat.lua")
+local H = load("HIDDEN-CHAT/custom_chat.lua")
 local A = load("AnimDATA/anim_channel.luau")
 
 local cfg = getgenv().HiddenChannel_Config or {}
