@@ -455,7 +455,7 @@ function CustomChat:openPreviewWindow(name, editable, w, h)
         if input.UserInputType == Enum.UserInputType.MouseWheel then
             zoom = math.clamp(zoom + input.Position.Z * 0.5, 1, 8)
             applyZoom()
-        elseif draggingImg and zoom > 1 and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
+        elseif draggingImg and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
             local d = input.Position - dragStart
             pan = panStart + Vector2.new(d.X, d.Y)
             applyZoom()
