@@ -370,7 +370,7 @@ function CustomChat:startWhisper(name)
     pcall(function() self.input:CaptureFocus() end)
 end
 
-function CustomChat:postMessage(sender, text, tabName)
+function CustomChat:postMessage(sender, text, tabName, tag)
     tabName = tabName or self.channel
     local list = self.lists[tabName]
     if not list then return end
@@ -388,7 +388,7 @@ function CustomChat:postMessage(sender, text, tabName)
         BackgroundTransparency = 1, RichText = true, TextWrapped = true,
         TextXAlignment = Enum.TextXAlignment.Left, TextSize = self.settings.compact and 16 or 18,
         TextColor3 = FG, TextStrokeTransparency = 0.5,
-        Text = '<font color="' .. colorFor(sender) .. '">' .. tostring(sender) .. ':</font> ' .. tostring(text),
+        Text = (tag and ('<font color="#8a8f98">[' .. tostring(tag) .. ']</font> ') or '') .. '<font color="' .. colorFor(sender) .. '">' .. tostring(sender) .. ':</font> ' .. tostring(text),
     }, frame)
     setFont(body, Enum.FontWeight.Medium)
     self.messages[tabName][#self.messages[tabName] + 1] = { sender = sender, text = text, frame = frame }
@@ -699,6 +699,41 @@ function CustomChat:sendNative(text)
     return true
 end
 
+function CustomChat:destroy()
+    for _, key in ipairs({ "_hb", "_expWatch", "_menuOpenConn", "_menuCloseConn" }) do
+        local conn = self[key]
+        if conn then
+            pcall(function() conn:Disconnect() end)
+            self[key] = nil
+        end
+    end
+    if self._animConn and self._animConn.Close then
+        pcall(function() self._animConn:Close() end)
+    end
+    if self._nativeConn then
+        pcall(function() self._nativeConn:Disconnect() end)
+        self._nativeConn = nil
+    end
+    if self.settingsPanel then
+        pcall(function() self.settingsPanel:Destroy() end)
+        self.settingsPanel = nil
+    end
+    if self.preview then
+        pcall(function() self.preview:Destroy() end)
+        self.preview = nil
+    end
+    if self.ws and self.ws.stop then
+        pcall(function() self.ws:stop() end)
+    end
+    if self.gui then
+        pcall(function() self.gui:Destroy() end)
+        self.gui = nil
+    end
+    if getgenv().HiddenChatInstance == self then
+        getgenv().HiddenChatInstance = nil
+    end
+end
+
 function CustomChat:canReceive()
     if self.ws and self.ws.ready == false then
         return false
@@ -720,7 +755,13 @@ function CustomChat:onMessage(payload, source)
     self.seen = self.seen or {}
     if self.seen[key] and now - self.seen[key] < 1.5 then return end
     self.seen[key] = now
-    self:postMessage(sender, text, "Hidden")
+    local tag = "WS"
+    if source == "anim" then
+        tag = "Anim"
+    elseif self.ws == getgenv().MICUP_TTS then
+        tag = "MTTS"
+    end
+    self:postMessage(sender, text, "Hidden", tag)
 end
 
 function CustomChat:onImageUrl(payload)
@@ -897,8 +938,21 @@ function CustomChat:attachFile(path)
             local strips = table.concat(spec.strips or {}, "|")
             local name = game:GetService("Players").LocalPlayer.Name
             self:onImage(name .. N .. header .. N .. strips)
-            if self.ws then self.ws:sendZip("img_" .. name, header .. N .. strips) end
-            return
+            if self.ws and self.ws.running and self.ws.sendZip then
+                return self.ws:sendZip("img_" .. name, header .. N .. strips)
+            end
+            if self.anim then
+                local serialized = header .. N .. strips
+                if #serialized <= 60 then
+                    self:postMessage("System", "sending image over AnimDATA (slow)...", "Hidden")
+                    self.anim:sendAsync("I|" .. serialized)
+                    return true
+                end
+                self:postMessage("System", "image too large for AnimDATA (" .. #serialized .. " bytes) - use WebSocket transport", "Hidden")
+                return nil, "too_large"
+            end
+            self:postMessage("System", "no transport available for images", "Hidden")
+            return nil, "no_transport"
         end
     end
     self:postMessage("System", "unsupported file (use a URL or a spec): " .. path, self.channel)
@@ -907,8 +961,10 @@ end
 function CustomChat:sendImageUrl(url)
     local name = game:GetService("Players").LocalPlayer.Name
     self:onImageUrl(name .. string.char(0) .. url)
-    if self.ws then
+    if self.ws and self.ws.running then
         pcall(function() self.ws:send("R" .. string.char(0) .. name .. string.char(0) .. url) end)
+    elseif self.anim then
+        self.anim:sendAsync("R|" .. name .. "|" .. url)
     end
 end
 
@@ -952,7 +1008,15 @@ function CustomChat:bindChannels()
                 if player ~= game:GetService("Players").LocalPlayer then
                     local sender = "Player"
                     pcall(function() sender = player and player.Name or "Player" end)
-                    self:onMessage(sender .. string.char(0) .. tostring(text), "anim")
+                    local payload = tostring(text)
+                    if payload:sub(1, 2) == "I|" then
+                        self:onImage(sender .. string.char(0) .. payload:sub(3))
+                    elseif payload:sub(1, 2) == "R|" then
+                        local nm, u = payload:sub(3):match("^([^|]*)|(.*)$")
+                        self:onImageUrl(tostring(nm) .. string.char(0) .. tostring(u))
+                    else
+                        self:onMessage(sender .. string.char(0) .. payload, "anim")
+                    end
                 end
             end)
         end
@@ -987,9 +1051,17 @@ function CustomChat:bindChannels()
             if prevZip then pcall(prevZip, id, data) end
         end
     end
-    local ok, conn = pcall(function()
-        return game:GetService("TextChatService").MessageReceived:Connect(function(msg)
-            if not msg or not msg.Text then return end
+    local coreIds = {}
+    pcall(function()
+        self._coreConn = game:GetService("TextChatService").CoreMessageReceived:Connect(function(msg)
+            if msg and msg.MessageId then
+                coreIds[msg.MessageId] = true
+            end
+        end)
+    end)
+    local function handleNative(msg)
+        if not msg or not msg.Text then return end
+        if msg.MessageId and coreIds[msg.MessageId] then return end
             local name = "System"
             pcall(function()
                 if msg.TextSource then
@@ -1026,9 +1098,16 @@ function CustomChat:bindChannels()
             if channelName == self.name or channelName == "Hidden" then return end
             local tab = channelName:lower():find("global") and "Global" or "Here"
             self:postMessage(name, shown, tab)
-        end)
+    end
+    local ok, conn = pcall(function()
+        return game:GetService("TextChatService").MessageReceived:Connect(handleNative)
     end)
     self._nativeConn = ok and conn or nil
+    pcall(function()
+        self._universeConn = game:GetService("TextChatService").UniverseChatMessageReceived:Connect(function(msg)
+            handleNative(msg)
+        end)
+    end)
 end
 
 function CustomChat:startFade()
