@@ -1240,6 +1240,9 @@ function CustomChat:cycleTransport()
         end
     end
     self.settings.transportMode = nextMode
+    if nextMode ~= "sp" and getgenv().PHYS_CHANNEL and getgenv().PHYS_CHANNEL.running then
+        pcall(function() getgenv().PHYS_CHANNEL:close() end)
+    end
     self:saveSettings()
     self:refreshSettings()
 end
