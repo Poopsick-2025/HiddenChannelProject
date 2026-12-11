@@ -656,6 +656,21 @@ function CustomChat:send(text)
     end
     if self.channel == "Hidden" then
         self:postMessage(name, text, "Hidden")
+        if self.settings.transportMode == "sp" and getgenv().PHYS_CHANNEL then
+            local pc = getgenv().PHYS_CHANNEL
+            if not pc.running then
+                pc.OnMessage = function(player, msgText)
+                    local lp = game:GetService("Players").LocalPlayer
+                    if player ~= lp then
+                        self:onMessage(tostring(player.Name) .. string.char(0) .. tostring(msgText), "sp")
+                    end
+                end
+                pcall(function() pc:connect() end)
+            end
+            pcall(function() pc:sendAsync(text) end)
+            self:postMessage(game:GetService("Players").LocalPlayer.Name, text, "Hidden", "SP")
+            return
+        end
         if self.settings.transportMode == "micup-tts" and getgenv().MICUP_TTS then
             pcall(function() getgenv().MICUP_TTS:send("M" .. string.char(0) .. name .. string.char(0) .. text) end)
             return
@@ -758,6 +773,8 @@ function CustomChat:onMessage(payload, source)
     local tag = "WS"
     if source == "anim" then
         tag = "Anim"
+    elseif source == "sp" then
+        tag = "SP"
     elseif self.ws == getgenv().MICUP_TTS then
         tag = "MTTS"
     end
@@ -1206,12 +1223,14 @@ function CustomChat:effectiveTransport()
         return self.anim and "anim" or "anim-missing"
     elseif mode == "micup-tts" then
         return getgenv().MICUP_TTS and "micup-tts" or "micup-tts-not-loaded"
+    elseif mode == "sp" then
+        return getgenv().PHYS_CHANNEL and "sp" or "sp-missing"
     end
     return mode
 end
 
 function CustomChat:cycleTransport()
-    local order = { "auto", "ws", "anim", "micup-tts" }
+    local order = { "auto", "ws", "anim", "micup-tts", "sp" }
     local mode = self.settings.transportMode or "auto"
     local nextMode = "auto"
     for i, m in ipairs(order) do

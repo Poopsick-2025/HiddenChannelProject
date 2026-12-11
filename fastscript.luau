@@ -54,6 +54,11 @@ pcall(function()
     end
 end)
 
+pcall(function()
+    local Phys = load("HiddenChannelProject/PHYSDATA/phys_channel.luau")
+    getgenv().PHYS_CHANNEL = Phys.new({ interval = cfg.SPInterval or 0.12 })
+end)
+
 local channel
 if cfg.Mode == "local" then
     local WS = load("HiddenChannelProject/CORE/ws_channel.luau")
