@@ -108,6 +108,23 @@ local chat = H.new({
 })
 
 channel:start()
+pcall(function()
+    local webhookUrl = getgenv().HiddenChannel_Webhook
+    if webhookUrl then
+        local W = load("HiddenChannelProject/WEBHOOK/webhook_channel.luau")
+        local wh = W.new({ url = webhookUrl })
+        wh:listen("M", function(text) chat:onMessage(text, "webhook") end)
+        wh:listen("I", function(text) chat:onImage(text) end)
+        wh:listen("R", function(text) chat:onImageUrl(text) end)
+        wh.onZip = function(id, data)
+            if tostring(id):sub(1, 4) == "img_" then
+                chat:onImage(tostring(id):sub(5) .. string.char(0) .. data)
+            end
+        end
+        wh:start()
+        getgenv().WEBHOOK_CHANNEL = wh
+    end
+end)
 getgenv().HiddenChatInstance = chat
 getgenv().HiddenChannelWS = channel
 return chat

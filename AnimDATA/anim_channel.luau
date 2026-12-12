@@ -6,9 +6,10 @@ local CLEAR = "222222"
 local SUBMIT = "333333"
 
 local function encode(text)
+    text = tostring(text)
     local bits = ""
-    for _, code in utf8.codes(tostring(text)) do
-        local n = code
+    for i = 1, #text do
+        local n = string.byte(text, i)
         local cur = ""
         while n > 0 do
             cur = tostring(n % 2) .. cur
@@ -24,7 +25,7 @@ local function decode(bits)
     for i = 1, #bits - 7, 8 do
         local byte = tonumber(bits:sub(i, i + 7), 2)
         if byte then
-            out = out .. utf8.char(byte)
+            out = out .. string.char(byte)
         end
     end
     return out

@@ -118,6 +118,7 @@ function ChatChannel:send(data)
     end
     local messageId = okSent and msg and msg.MessageId or nil
     if not messageId then return nil, "no_message_id" end
+    task.wait(1)
     for i = 0, total - 1 do
         local part = encoded:sub(i * CHUNK + 1, (i + 1) * CHUNK)
         local meta = table.concat({ PREFIX, id, tostring(i), tostring(total), tostring(crc), part }, "|")

@@ -11,6 +11,7 @@ MODULES = [
     "PHYSDATA/phys_channel.luau",
     "CHATDATA/chat_channel.luau",
     "TOOLDATA/tool_channel.luau",
+    "WEBHOOK/webhook_channel.luau",
     "CORE/ws_channel.luau",
     "CORE/zip_codec.luau",
     "CORE/chunker.luau",
@@ -146,6 +147,23 @@ local channel = WS.new({
 })
 local chat = H.new({ ws = channel, anim = A.new({ delay = 0.1 }) })
 channel:start()
+pcall(function()
+    local webhookUrl = getgenv().HiddenChannel_Webhook
+    if webhookUrl then
+        local W = load("WEBHOOK/webhook_channel.luau")
+        local wh = W.new({ url = webhookUrl })
+        wh:listen("M", function(text) chat:onMessage(text, "webhook") end)
+        wh:listen("I", function(text) chat:onImage(text) end)
+        wh:listen("R", function(text) chat:onImageUrl(text) end)
+        wh.onZip = function(id, data)
+            if tostring(id):sub(1, 4) == "img_" then
+                chat:onImage(tostring(id):sub(5) .. string.char(0) .. data)
+            end
+        end
+        wh:start()
+        getgenv().WEBHOOK_CHANNEL = wh
+    end
+end)
 getgenv().HiddenChatInstance = chat
 getgenv().HiddenChannelWS = channel
 return chat

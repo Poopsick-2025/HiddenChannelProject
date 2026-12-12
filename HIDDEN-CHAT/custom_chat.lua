@@ -684,6 +684,11 @@ function CustomChat:send(text)
             self:postMessage(name, text, "Hidden", "CHAT")
             return
         end
+        if mode == "webhook" and getgenv().WEBHOOK_CHANNEL then
+            pcall(function() getgenv().WEBHOOK_CHANNEL:send("M" .. string.char(0) .. name .. string.char(0) .. text) end)
+            self:postMessage(name, text, "Hidden", "WEBHOOK")
+            return
+        end
         if mode == "tool" and getgenv().TOOL_CHANNEL then
             local tc = getgenv().TOOL_CHANNEL
             if not tc.running then
@@ -821,6 +826,8 @@ function CustomChat:onMessage(payload, source)
         tag = "CHAT"
     elseif source == "tool" then
         tag = "TOOL"
+    elseif source == "webhook" then
+        tag = "WEBHOOK"
     elseif self.ws == getgenv().MICUP_TTS then
         tag = "MTTS"
     end
@@ -1296,6 +1303,8 @@ function CustomChat:effectiveTransport()
         return getgenv().CHAT_CHANNEL and "chat" or "chat-missing"
     elseif mode == "tool" then
         return getgenv().TOOL_CHANNEL and "tool" or "tool-missing"
+    elseif mode == "webhook" then
+        return getgenv().WEBHOOK_CHANNEL and "webhook" or "webhook-missing"
     end
     return mode
 end
@@ -1308,6 +1317,9 @@ end
 table.insert(order, "sp")
 table.insert(order, "chat")
 table.insert(order, "tool")
+if getgenv().WEBHOOK_CHANNEL then
+    table.insert(order, "webhook")
+end
     local mode = self.settings.transportMode or "auto"
     local nextMode = "auto"
     for i, m in ipairs(order) do
