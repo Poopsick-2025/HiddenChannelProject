@@ -46,6 +46,7 @@ function PhysChannel.new(opts)
     self.players = game:GetService("Players")
     self.lp = self.players.LocalPlayer
     self.interval = opts.interval or 0.1
+    self.mode = opts.mode or "sp"
     self.onMessage = opts.onMessage
     self.OnMessage = opts.onMessage
     self.running = false
@@ -68,6 +69,14 @@ end
 function PhysChannel:_apply()
     local part = self:_root(self.lp)
     if not part then return end
+    if self.mode == "v" then
+        local vel = part.AssemblyLinearVelocity
+        local grid = math.floor(vel.X / WINDOW) * WINDOW
+        pcall(function()
+            part.AssemblyLinearVelocity = Vector3.new(grid + self._symbol * STEP, vel.Y, vel.Z)
+        end)
+        return
+    end
     local base = part.Position
     local grid = Vector3.new(
         math.floor(base.X / WINDOW) * WINDOW,
@@ -129,6 +138,14 @@ function PhysChannel:send(data)
 end
 
 function PhysChannel:_level(part)
+    if self.mode == "v" then
+        local value = part.AssemblyLinearVelocity.X
+        local frac = value - math.floor(value / WINDOW) * WINDOW
+        local level = math.floor(frac / STEP + 0.5)
+        if level < 0 then level = 0 end
+        if level > LEVELS - 1 then level = LEVELS - 1 end
+        return level
+    end
     local pos = part.Position
     local frac = pos.X - math.floor(pos.X / WINDOW) * WINDOW
     local level = math.floor(frac / STEP + 0.5)

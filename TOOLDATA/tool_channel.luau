@@ -87,6 +87,9 @@ function ToolChannel:claim()
     end
     pcall(function() tool.Parent = char end)
     self._claimed = tool
+    if getgenv().NETLESS_PROTECT then
+        pcall(function() getgenv().NETLESS_PROTECT:start() end)
+    end
     return tool
 end
 
@@ -274,6 +277,9 @@ end
 
 function ToolChannel:close()
     self.running = false
+    if getgenv().NETLESS_PROTECT then
+        pcall(function() getgenv().NETLESS_PROTECT:stop() end)
+    end
     if self._hb then
         self._hb:Disconnect()
         self._hb = nil
