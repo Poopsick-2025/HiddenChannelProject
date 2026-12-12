@@ -600,6 +600,10 @@ end
 function CustomChat:send(text)
     local name = game:GetService("Players").LocalPlayer.Name
     self._lastActivity = os.clock()
+    if text == "/show" then
+        if self.gui then self.gui.Enabled = true end
+        return
+    end
     local to, private = text:match("^%[to ([^%]]+)%]:%s*(.*)$")
     if to and private ~= "" then
         if self.channel == "Hidden" then
@@ -655,15 +659,21 @@ function CustomChat:send(text)
         end
     end
     if self.channel == "Hidden" then
-        self:postMessage(name, text, "Hidden")
-        if self.settings.transportMode == "chat" and getgenv().CHAT_CHANNEL then
+        local mode = self:effectiveTransport()
+        local tagged = (mode == "chat" and getgenv().CHAT_CHANNEL)
+            or (mode == "tool" and getgenv().TOOL_CHANNEL)
+            or (mode == "sp" and getgenv().PHYS_CHANNEL)
+        if not tagged then
+            self:postMessage(name, text, "Hidden")
+        end
+        if mode == "chat" and getgenv().CHAT_CHANNEL then
             local cc = getgenv().CHAT_CHANNEL
             if not cc.running then pcall(function() cc:start() end) end
             pcall(function() cc:send("M" .. string.char(0) .. name .. string.char(0) .. text) end)
             self:postMessage(name, text, "Hidden", "CHAT")
             return
         end
-        if self.settings.transportMode == "tool" and getgenv().TOOL_CHANNEL then
+        if mode == "tool" and getgenv().TOOL_CHANNEL then
             local tc = getgenv().TOOL_CHANNEL
             if not tc.running then
                 tc.OnMessage = function(player, msgText)
@@ -678,7 +688,7 @@ function CustomChat:send(text)
             self:postMessage(name, text, "Hidden", "TOOL")
             return
         end
-        if self.settings.transportMode == "sp" and getgenv().PHYS_CHANNEL then
+        if mode == "sp" and getgenv().PHYS_CHANNEL then
             local pc = getgenv().PHYS_CHANNEL
             if not pc.running then
                 pc.OnMessage = function(player, msgText)
@@ -693,11 +703,11 @@ function CustomChat:send(text)
             self:postMessage(game:GetService("Players").LocalPlayer.Name, text, "Hidden", "SP")
             return
         end
-        if self.settings.transportMode == "micup-tts" and getgenv().MICUP_TTS then
+        if mode == "micup-tts" and getgenv().MICUP_TTS then
             pcall(function() getgenv().MICUP_TTS:send("M" .. string.char(0) .. name .. string.char(0) .. text) end)
             return
         end
-        if self.settings.transportMode == "anim" and self.anim then
+        if mode == "anim" and self.anim then
             pcall(function() self.anim:sendAsync(text) end)
             return
         end
@@ -1186,6 +1196,12 @@ function CustomChat:startFade()
         if self._lastActivity and now - self._lastActivity < 5 then
             target = 0
         end
+        if self._guiWasEnabled ~= nil and not game:GetService("GuiService").MenuIsOpen then
+            if self.gui then
+                self.gui.Enabled = self._guiWasEnabled
+            end
+            self._guiWasEnabled = nil
+        end
         if self.root then
             local cur = self.root.GroupTransparency
             pcall(function()
@@ -1240,8 +1256,15 @@ end
 function CustomChat:effectiveTransport()
     local mode = self.settings.transportMode or "auto"
     if mode == "auto" then
-        if self.ws and self.ws.running then return "ws" end
-        if self.anim then return "anim" end
+        local order = getgenv().HiddenChannel_Priority or { "ws", "anim" }
+        for _, candidate in ipairs(order) do
+            if candidate == "ws" and self.ws and self.ws.running then return "ws" end
+            if candidate == "anim" and self.anim then return "anim" end
+            if candidate == "chat" and getgenv().CHAT_CHANNEL then return "chat" end
+            if candidate == "sp" and getgenv().PHYS_CHANNEL then return "sp" end
+            if candidate == "tool" and getgenv().TOOL_CHANNEL then return "tool" end
+            if candidate == "micup-tts" and getgenv().MICUP_TTS then return "micup-tts" end
+        end
         return "none"
     elseif mode == "ws" then
         return (self.ws and self.ws.running) and "ws" or "ws-offline"

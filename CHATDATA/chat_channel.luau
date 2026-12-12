@@ -109,7 +109,13 @@ function ChatChannel:send(data)
     local id = tostring(self.lp.UserId) .. "-" .. tostring(self.seq)
     local crc = crc16(data)
     local total = math.max(1, math.ceil(#encoded / CHUNK))
-    local okSent, msg = pcall(function() return self.channel:SendAsync(".") end)
+    local okSent, msg = false, nil
+    if type(self.channel.SendInternalAsync) == "function" then
+        okSent, msg = pcall(function() return self.channel:SendInternalAsync(".", "") end)
+    end
+    if not okSent or not msg then
+        okSent, msg = pcall(function() return self.channel:SendAsync(".") end)
+    end
     local messageId = okSent and msg and msg.MessageId or nil
     if not messageId then return nil, "no_message_id" end
     for i = 0, total - 1 do
