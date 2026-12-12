@@ -1,6 +1,6 @@
 --!nocheck
 if not game:IsLoaded() then game.Loaded:Wait() end
-if not (game.PlaceId == 15546218972 or game.PlaceId == 6884319169) then return end
+local MIC_UP = (game.PlaceId == 15546218972 or game.PlaceId == 6884319169)
 
 local cfg = getgenv().HiddenChannel_Config or {}
 getgenv()["ttsScrollView"] = getgenv()["ttsScrollView"] or {}
@@ -29,6 +29,7 @@ if oldChat and oldChat.gui then
     pcall(function() oldChat.gui:Destroy() end)
 end
 
+if MIC_UP then
 pcall(function()
     local function loadTTS(name)
         return load("HiddenChannelProject/MICUP-TTS/" .. name)
@@ -53,6 +54,7 @@ pcall(function()
         getgenv().MICUP_TTS = Adapter.new(transport)
     end
 end)
+end
 
 pcall(function()
     local CC = load("HiddenChannelProject/CHATDATA/chat_channel.luau")

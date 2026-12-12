@@ -117,7 +117,6 @@ local function load(path)
 end
 
 if not game:IsLoaded() then game.Loaded:Wait() end
-if not (game.PlaceId == 15546218972 or game.PlaceId == 6884319169) then return end
 
 local ENV = load("CORE/ENV.luau")
 getgenv().ZIP_MODULE = load("CORE/zip_codec.luau")

@@ -1301,7 +1301,13 @@ function CustomChat:effectiveTransport()
 end
 
 function CustomChat:cycleTransport()
-    local order = { "auto", "ws", "anim", "micup-tts", "sp", "chat", "tool" }
+    local order = { "auto", "ws", "anim" }
+if game.PlaceId == 15546218972 or game.PlaceId == 6884319169 then
+    table.insert(order, "micup-tts")
+end
+table.insert(order, "sp")
+table.insert(order, "chat")
+table.insert(order, "tool")
     local mode = self.settings.transportMode or "auto"
     local nextMode = "auto"
     for i, m in ipairs(order) do
