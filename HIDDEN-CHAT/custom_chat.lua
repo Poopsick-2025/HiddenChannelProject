@@ -159,6 +159,17 @@ function CustomChat:buildGui()
         end
     end)
 
+    pcall(function()
+        game:GetService("ContextActionService"):BindActionAtPriority("HiddenChatSlash", function(_, state, input)
+            if self.gui and self.gui.Enabled and input.KeyCode == Enum.KeyCode.Slash then
+                if self.input and not self.input:IsFocused() then
+                    pcall(function() self.input:CaptureFocus() end)
+                end
+                return Enum.ContextActionResult.Sink
+            end
+            return Enum.ContextActionResult.Pass
+        end, false, 3000, Enum.KeyCode.Slash)
+    end)
     self.commands = make("ScrollingFrame", {
         Name = "Commands", Position = UDim2.new(0, 8, 1, -140), Size = UDim2.new(1, -16, 0, 90),
         BackgroundColor3 = SURFACE, BackgroundTransparency = 0.05, BorderSizePixel = 0,
@@ -742,7 +753,6 @@ function CustomChat:sendNative(text)
         self:postMessage("System", "send failed: " .. tostring(err), self.channel)
         return nil, tostring(err)
     end
-    self:postMessage(game:GetService("Players").LocalPlayer.Name, text, self.channel)
     return true
 end
 
@@ -1105,6 +1115,7 @@ function CustomChat:bindChannels()
         end
     end
     local coreIds = {}
+    local seenNative = {}
     pcall(function()
         self._coreConn = game:GetService("TextChatService").CoreMessageReceived:Connect(function(msg)
             if msg and msg.MessageId then
@@ -1114,6 +1125,10 @@ function CustomChat:bindChannels()
     end)
     local function handleNative(msg)
         if not msg or not msg.Text then return end
+        if msg.MessageId then
+            if seenNative[msg.MessageId] then return end
+            seenNative[msg.MessageId] = true
+        end
         if msg.MessageId and coreIds[msg.MessageId] then return end
             local name = "System"
             pcall(function()
@@ -1156,6 +1171,9 @@ function CustomChat:bindChannels()
         return game:GetService("TextChatService").MessageReceived:Connect(handleNative)
     end)
     self._nativeConn = ok and conn or nil
+    pcall(function()
+        self._sendingConn = game:GetService("TextChatService").SendingMessage:Connect(handleNative)
+    end)
     pcall(function()
         self._universeConn = game:GetService("TextChatService").UniverseChatMessageReceived:Connect(function(msg)
             handleNative(msg)
