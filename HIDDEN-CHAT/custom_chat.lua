@@ -656,6 +656,13 @@ function CustomChat:send(text)
     end
     if self.channel == "Hidden" then
         self:postMessage(name, text, "Hidden")
+        if self.settings.transportMode == "chat" and getgenv().CHAT_CHANNEL then
+            local cc = getgenv().CHAT_CHANNEL
+            if not cc.running then pcall(function() cc:start() end) end
+            pcall(function() cc:send("M" .. string.char(0) .. name .. string.char(0) .. text) end)
+            self:postMessage(name, text, "Hidden", "CHAT")
+            return
+        end
         if self.settings.transportMode == "sp" and getgenv().PHYS_CHANNEL then
             local pc = getgenv().PHYS_CHANNEL
             if not pc.running then
@@ -775,6 +782,8 @@ function CustomChat:onMessage(payload, source)
         tag = "Anim"
     elseif source == "sp" then
         tag = "SP"
+    elseif source == "chat" then
+        tag = "CHAT"
     elseif self.ws == getgenv().MICUP_TTS then
         tag = "MTTS"
     end
@@ -1225,12 +1234,14 @@ function CustomChat:effectiveTransport()
         return getgenv().MICUP_TTS and "micup-tts" or "micup-tts-not-loaded"
     elseif mode == "sp" then
         return getgenv().PHYS_CHANNEL and "sp" or "sp-missing"
+    elseif mode == "chat" then
+        return getgenv().CHAT_CHANNEL and "chat" or "chat-missing"
     end
     return mode
 end
 
 function CustomChat:cycleTransport()
-    local order = { "auto", "ws", "anim", "micup-tts", "sp" }
+    local order = { "auto", "ws", "anim", "micup-tts", "sp", "chat" }
     local mode = self.settings.transportMode or "auto"
     local nextMode = "auto"
     for i, m in ipairs(order) do

@@ -8,6 +8,7 @@ MODULES = [
     "CORE/openrooms_channel.luau",
     "CORE/chat_bridge.luau",
     "PHYSDATA/phys_channel.luau",
+    "CHATDATA/chat_channel.luau",
     "CORE/ws_channel.luau",
     "CORE/zip_codec.luau",
     "CORE/chunker.luau",
@@ -120,6 +121,7 @@ local ENV = load("CORE/ENV.luau")
 getgenv().ZIP_MODULE = load("CORE/zip_codec.luau")
 getgenv().CHUNK_MODULE = load("CORE/chunker.luau")
 pcall(function() getgenv().PHYS_CHANNEL = load("PHYSDATA/phys_channel.luau").new({ interval = 0.12 }) end)
+pcall(function() local CC = load("CHATDATA/chat_channel.luau"); getgenv().CHAT_CHANNEL = CC.new(); getgenv().CHAT_CHANNEL:start() end)
 local WS = load("CORE/openrooms_channel.luau")
 local H = load("HIDDEN-CHAT/custom_chat.lua")
 local A = load("AnimDATA/anim_channel.luau")

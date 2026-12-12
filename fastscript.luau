@@ -55,6 +55,12 @@ pcall(function()
 end)
 
 pcall(function()
+    local CC = load("HiddenChannelProject/CHATDATA/chat_channel.luau")
+    local chatCh = CC.new()
+    chatCh:start()
+    getgenv().CHAT_CHANNEL = chatCh
+end)
+pcall(function()
     local Phys = load("HiddenChannelProject/PHYSDATA/phys_channel.luau")
     getgenv().PHYS_CHANNEL = Phys.new({ interval = cfg.SPInterval or 0.12 })
 end)
