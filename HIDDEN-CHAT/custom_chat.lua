@@ -663,6 +663,21 @@ function CustomChat:send(text)
             self:postMessage(name, text, "Hidden", "CHAT")
             return
         end
+        if self.settings.transportMode == "tool" and getgenv().TOOL_CHANNEL then
+            local tc = getgenv().TOOL_CHANNEL
+            if not tc.running then
+                tc.OnMessage = function(player, msgText)
+                    local lpp = game:GetService("Players").LocalPlayer
+                    if player ~= lpp then
+                        self:onMessage(tostring(player.Name) .. string.char(0) .. tostring(msgText), "tool")
+                    end
+                end
+                pcall(function() tc:connect() end)
+            end
+            pcall(function() tc:sendAsync(text) end)
+            self:postMessage(name, text, "Hidden", "TOOL")
+            return
+        end
         if self.settings.transportMode == "sp" and getgenv().PHYS_CHANNEL then
             local pc = getgenv().PHYS_CHANNEL
             if not pc.running then
@@ -784,6 +799,8 @@ function CustomChat:onMessage(payload, source)
         tag = "SP"
     elseif source == "chat" then
         tag = "CHAT"
+    elseif source == "tool" then
+        tag = "TOOL"
     elseif self.ws == getgenv().MICUP_TTS then
         tag = "MTTS"
     end
@@ -1236,12 +1253,14 @@ function CustomChat:effectiveTransport()
         return getgenv().PHYS_CHANNEL and "sp" or "sp-missing"
     elseif mode == "chat" then
         return getgenv().CHAT_CHANNEL and "chat" or "chat-missing"
+    elseif mode == "tool" then
+        return getgenv().TOOL_CHANNEL and "tool" or "tool-missing"
     end
     return mode
 end
 
 function CustomChat:cycleTransport()
-    local order = { "auto", "ws", "anim", "micup-tts", "sp", "chat" }
+    local order = { "auto", "ws", "anim", "micup-tts", "sp", "chat", "tool" }
     local mode = self.settings.transportMode or "auto"
     local nextMode = "auto"
     for i, m in ipairs(order) do
@@ -1251,6 +1270,9 @@ function CustomChat:cycleTransport()
         end
     end
     self.settings.transportMode = nextMode
+    if nextMode ~= "tool" and getgenv().TOOL_CHANNEL and getgenv().TOOL_CHANNEL.running then
+        pcall(function() getgenv().TOOL_CHANNEL:close() end)
+    end
     if nextMode ~= "sp" and getgenv().PHYS_CHANNEL and getgenv().PHYS_CHANNEL.running then
         pcall(function() getgenv().PHYS_CHANNEL:close() end)
     end
