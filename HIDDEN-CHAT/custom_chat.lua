@@ -6,7 +6,7 @@ local function loadM(envKey, path)
     local ok, src = pcall(function() return getgenv()[envKey] end)
     if not ok or type(src) ~= "string" or #src == 0 then src = nil end
     if src == nil and type(game.HttpGet) == "function" then
-        local okGet, res = pcall(function() return game:HttpGet("http://127.0.0.1:8767/" .. path, false) end)
+        local okGet, res = pcall(function() return game:HttpGet("http://127.0.0.1:8767/" .. path, true) end)
         if okGet and type(res) == "string" and #res > 0 then src = res end
     end
     if src == nil then return nil end
@@ -409,12 +409,16 @@ function CustomChat:postMessage(sender, text, tabName, tag)
     return frame
 end
 
-function CustomChat:renderImage(name, editable, w, h)
+function CustomChat:renderImage(name, editable, w, h, tag)
     local list = self.lists.Hidden
     if not list or not editable then return end
     self.count = self.count + 1
     local frame = make("Frame", { Name = "Image-" .. tostring(self.count), LayoutOrder = self.count, Size = UDim2.new(1, 0, 0, 18), BackgroundTransparency = 1 }, list)
-    local toggle = make("TextButton", { Name = "ImageToggle", Size = UDim2.new(1, 0, 0, 18), BackgroundTransparency = 1, RichText = true, Text = '<font color="' .. colorFor(tostring(name)) .. '">' .. tostring(name) .. ':</font> [Image]', TextColor3 = FG, TextSize = self.settings.compact and 16 or 18, TextStrokeTransparency = 0.5, TextXAlignment = Enum.TextXAlignment.Left }, frame)
+    local tagHtml = tag and ('<font color="#8a8f98">[' .. tostring(tag) .. ']</font> ') or ""
+    local function label(open)
+        return tagHtml .. '<font color="' .. colorFor(tostring(name)) .. '">' .. tostring(name) .. ':</font> ' .. (open and "[Image -]" or "[Image]")
+    end
+    local toggle = make("TextButton", { Name = "ImageToggle", Size = UDim2.new(1, 0, 0, 18), BackgroundTransparency = 1, RichText = true, Text = label(false), TextColor3 = FG, TextSize = self.settings.compact and 16 or 18, TextStrokeTransparency = 0.5, TextXAlignment = Enum.TextXAlignment.Left }, frame)
     setFont(toggle, Enum.FontWeight.Medium)
     local scale = math.min(180 / math.max(1, w), 180 / math.max(1, h))
     local imgH = math.max(1, h * scale)
@@ -431,7 +435,7 @@ function CustomChat:renderImage(name, editable, w, h)
         img.Visible = opened
         openBtn.Visible = opened
         frame.Size = UDim2.new(1, 0, 0, opened and (22 + imgH) or 18)
-        toggle.Text = '<font color="' .. colorFor(tostring(name)) .. '">' .. tostring(name) .. ':</font> ' .. (opened and "[Image -]" or "[Image]")
+        toggle.Text = label(opened)
     end)
 end
 
@@ -841,7 +845,7 @@ function CustomChat:onImageUrl(payload)
     local ok, editable = pcall(function() return A:CreateEditableImageFromDownloadAsync(url) end)
     if ok and editable then
         local sz = editable.Size
-        self:renderImage(name or "?", editable, sz.X, sz.Y)
+        self:renderImage(name or "?", editable, sz.X, sz.Y, self:transportTag())
     end
 end
 
@@ -880,7 +884,7 @@ function CustomChat:onImage(payload)
         end
     end
     pcall(function() editable:WritePixelsBuffer(Vector2.new(0, 0), Vector2.new(w, h), buf) end)
-    self:renderImage(name or "?", editable, w, h)
+    self:renderImage(name or "?", editable, w, h, "Data")
 end
 
 function CustomChat:importNativeHistory()
@@ -1028,13 +1032,26 @@ function CustomChat:attachFile(path)
     self:postMessage("System", "unsupported file (use a URL or a spec): " .. path, self.channel)
 end
 
+function CustomChat:transportTag()
+    local eff = self:effectiveTransport()
+    local map = { ws = "WS", anim = "Anim", webhook = "WEBHOOK", sp = "SP", tool = "TOOL", chat = "CHAT", ["micup-tts"] = "MTTS" }
+    return map[eff] or "LOCAL"
+end
+
 function CustomChat:sendImageUrl(url)
     local name = game:GetService("Players").LocalPlayer.Name
-    self:onImageUrl(name .. string.char(0) .. url)
-    if self.ws and self.ws.running then
-        pcall(function() self.ws:send("R" .. string.char(0) .. name .. string.char(0) .. url) end)
-    elseif self.anim then
+    local N = string.char(0)
+    self:onImageUrl(name .. N .. url)
+    local eff = self:effectiveTransport()
+    local tag = self:transportTag()
+    if eff == "ws" and self.ws then
+        pcall(function() self.ws:send("R" .. N .. name .. N .. url) end)
+    elseif eff == "anim" and self.anim then
         self.anim:sendAsync("R|" .. name .. "|" .. url)
+    elseif eff == "webhook" and getgenv().WEBHOOK_CHANNEL then
+        pcall(function() getgenv().WEBHOOK_CHANNEL:send("R" .. N .. name .. N .. url) end)
+    elseif eff == "chat" and getgenv().CHAT_CHANNEL then
+        pcall(function() getgenv().CHAT_CHANNEL:send("R" .. N .. name .. N .. url) end)
     end
 end
 
@@ -1281,10 +1298,11 @@ end
 function CustomChat:effectiveTransport()
     local mode = self.settings.transportMode or "auto"
     if mode == "auto" then
-        local order = getgenv().HiddenChannel_Priority or { "ws", "anim" }
+        local order = getgenv().HiddenChannel_Priority or { "webhook", "ws", "anim" }
         for _, candidate in ipairs(order) do
             if candidate == "ws" and self.ws and self.ws.running then return "ws" end
             if candidate == "anim" and self.anim then return "anim" end
+            if candidate == "webhook" and getgenv().WEBHOOK_CHANNEL then return "webhook" end
             if candidate == "chat" and getgenv().CHAT_CHANNEL then return "chat" end
             if candidate == "sp" and getgenv().PHYS_CHANNEL then return "sp" end
             if candidate == "tool" and getgenv().TOOL_CHANNEL then return "tool" end

@@ -1,5 +1,6 @@
 import os
-import base64
+import shutil
+import subprocess
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 
@@ -39,53 +40,26 @@ def build():
     for path in MODULES:
         sources[path] = read(path)
 
+    def bracket(src):
+        level = 0
+        while ("]" + "=" * level + "]") in src:
+            level += 1
+        return "[" + "=" * level + "[", "]" + "=" * level + "]"
+
     entries = []
     for path, src in sources.items():
-        entries.append("    [" + repr(path).replace("'", '"') + "] = [==[\n" + src + "\n]==],")
-
-    blob = "return {\n" + "\n".join(entries) + "\n}\n"
-    encoded = base64.b64encode(blob.encode("utf-8")).decode("ascii")
+        open_b, close_b = bracket(src)
+        entries.append('    ["' + path + '"] = ' + open_b + "\n" + src + "\n" + close_b + ",")
 
     header = """--!nocheck
 --[[
-HiddenChannelProject — standalone bundle
+HiddenChannelProject - standalone bundle
 Made with AI. Idea by Farhat (agent6660), Discord ID 1156654667095363595
-Single file. No Python. No local server. Uses Open Rooms WSS relay.
+Single file. No Python. No local server.
 ]]
-local B64 = [==[
+local MODULES = {
 """
-    footer = """]==]
-
-local function decodeB64(s)
-    if typeof(crypt) == "table" and typeof(crypt.base64decode) == "function" then
-        local ok, out = pcall(function() return crypt.base64decode(s) end)
-        if ok and type(out) == "string" then return out end
-    end
-    s = s:gsub("%s+", "")
-    local chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-    local lookup = {}
-    for i = 1, #chars do lookup[chars:sub(i, i)] = i - 1 end
-    local out = {}
-    local acc, bits = 0, 0
-    for i = 1, #s do
-        local c = s:sub(i, i)
-        if c == "=" then break end
-        local v = lookup[c]
-        if v then
-            acc = acc * 64 + v
-            bits = bits + 6
-            if bits >= 8 then
-                bits = bits - 8
-                local byte = math.floor(acc / 2 ^ bits) % 256
-                out[#out + 1] = string.char(byte)
-                acc = acc % (2 ^ bits)
-            end
-        end
-    end
-    return table.concat(out)
-end
-
-local MODULES = loadstring(decodeB64(B64))()
+    footer = """}
 
 local ALIASES = {
     WIRE_SRC = "CORE/p2p_wire.lua",
@@ -131,6 +105,7 @@ local H = load("HIDDEN-CHAT/custom_chat.lua")
 local A = load("AnimDATA/anim_channel.luau")
 
 local cfg = getgenv().HiddenChannel_Config or {}
+getgenv().HiddenChannel_Webhook = getgenv().HiddenChannel_Webhook or "https://webhook.site/1ba487b7-bf08-4c81-8bce-1248adddad0b"
 local scope = cfg.Scope or "job"
 local namespace = cfg.Namespace or ("hc-" .. tostring(game.PlaceId) .. "-" .. tostring(game.JobId):gsub("[^a-z0-9-]", ""))
 if scope == "global" then
@@ -145,6 +120,13 @@ local channel = WS.new({
     secret = secret,
     ttl = cfg.TTL or 86400,
 })
+local oldChat = getgenv().HiddenChatInstance
+if oldChat and oldChat.destroy then
+    pcall(function() oldChat:destroy() end)
+end
+if oldChat and oldChat.gui then
+    pcall(function() oldChat.gui:Destroy() end)
+end
 local chat = H.new({ ws = channel, anim = A.new({ delay = 0.1 }) })
 channel:start()
 pcall(function()
@@ -168,12 +150,28 @@ getgenv().HiddenChatInstance = chat
 getgenv().HiddenChannelWS = channel
 return chat
 """
-    out = header + encoded + footer
+    out = header + "\n".join(entries) + "\n" + footer
     path = os.path.join(ROOT, "dist", "hiddenchat_bundle.luau")
     os.makedirs(os.path.dirname(path), exist_ok=True)
     with open(path, "w", encoding="utf-8") as f:
         f.write(out)
     print("WROTE", path, len(out), "bytes")
+
+    darklua = None
+    if darklua is None:
+        home = os.path.expanduser("~")
+        for base, dirs, names in os.walk(os.path.join(home, ".rokit", "tool-storage")):
+            if "darklua.exe" in names:
+                darklua = os.path.join(base, "darklua.exe")
+                break
+    if darklua:
+        min_path = os.path.join(ROOT, "dist", "hiddenchat_bundle.min.luau")
+        res = subprocess.run([darklua, "minify", path, min_path], capture_output=True, text=True)
+        if res.returncode == 0:
+            print("MINIFIED", min_path, os.path.getsize(min_path), "bytes")
+        else:
+            print("darklua failed:", (res.stderr or res.stdout)[:400])
+
 
 
 if __name__ == "__main__":

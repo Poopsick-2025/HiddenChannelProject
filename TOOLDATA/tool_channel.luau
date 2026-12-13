@@ -87,6 +87,40 @@ function ToolChannel:claim()
     end
     pcall(function() tool.Parent = char end)
     self._claimed = tool
+    local handle = tool:FindFirstChild("Handle")
+    if handle then
+        pcall(function()
+            handle.CanTouch = false
+            handle.CanCollide = false
+            handle.Massless = true
+        end)
+        local anchor = char:FindFirstChild("HC_TOOL_ANCHOR")
+        if not anchor and char then
+            anchor = Instance.new("Part")
+            anchor.Name = "HC_TOOL_ANCHOR"
+            anchor.Size = Vector3.new(1, 1, 1)
+            anchor.Transparency = 1
+            anchor.CanCollide = false
+            anchor.CanTouch = false
+            anchor.CanQuery = false
+            anchor.Massless = true
+            anchor.Anchored = true
+            anchor.Locked = true
+            anchor.Parent = char
+            anchor.CFrame = char:FindFirstChild("HumanoidRootPart") and char.HumanoidRootPart.CFrame or handle.CFrame
+        end
+        if anchor then
+            self._anchor = anchor
+            pcall(function()
+                local weld = handle:FindFirstChild("HC_WELD") or Instance.new("WeldConstraint")
+                weld.Name = "HC_WELD"
+                weld.Part0 = anchor
+                weld.Part1 = handle
+                weld.Parent = handle
+                handle.CFrame = anchor.CFrame
+            end)
+        end
+    end
     if getgenv().NETLESS_PROTECT then
         pcall(function() getgenv().NETLESS_PROTECT:start() end)
     end
@@ -277,6 +311,10 @@ end
 
 function ToolChannel:close()
     self.running = false
+    if self._anchor then
+        pcall(function() self._anchor:Destroy() end)
+        self._anchor = nil
+    end
     if getgenv().NETLESS_PROTECT then
         pcall(function() getgenv().NETLESS_PROTECT:stop() end)
     end
