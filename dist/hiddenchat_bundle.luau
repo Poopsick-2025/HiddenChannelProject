@@ -4403,7 +4403,16 @@ function CustomChat:refreshSettings()
     if not rows then return end
     for _, c in ipairs(rows:GetChildren()) do if c:IsA("TextButton") then c:Destroy() end end
     local eff = self:effectiveTransport()
-    local dot = (eff == "ws") and Color3.fromRGB(80, 220, 120) or ((eff == "anim") and Color3.fromRGB(230, 200, 80) or Color3.fromRGB(230, 90, 90))
+    local dot
+    if eff == "webhook" then
+        dot = Color3.fromRGB(80, 220, 120)
+    elseif eff == "anim" or eff == "ws" then
+        dot = Color3.fromRGB(230, 200, 80)
+    elseif eff == "sp" or eff == "chat" or eff == "tool" or eff == "micup-tts" then
+        dot = Color3.fromRGB(230, 150, 60)
+    else
+        dot = Color3.fromRGB(230, 90, 90)
+    end
     local status = make("TextButton", {
         Name = "TransportStatus", Size = UDim2.new(1, 0, 0, 26), BackgroundColor3 = SURFACE, BorderSizePixel = 0,
         Text = "● " .. eff .. "  |  mode: " .. tostring(self.settings.transportMode or "auto"),
