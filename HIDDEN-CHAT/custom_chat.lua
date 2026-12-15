@@ -66,6 +66,7 @@ function CustomChat.new(opts)
     self.lists = {}
     self.tabs = {}
     self.messages = { Here = {}, Global = {}, Hidden = {} }
+    self.version = "v7"
     local saved = getgenv()["HiddenChannel_Settings"] or {}
     self.settings = {
         compact = saved.compact ~= false,
@@ -382,6 +383,7 @@ function CustomChat:startWhisper(name)
 end
 
 function CustomChat:postMessage(sender, text, tabName, tag)
+    self._lastActivity = os.clock()
     tabName = tabName or self.channel
     local list = self.lists[tabName]
     if not list then return end
@@ -678,6 +680,7 @@ function CustomChat:send(text)
         local tagged = (mode == "chat" and getgenv().CHAT_CHANNEL)
             or (mode == "tool" and getgenv().TOOL_CHANNEL)
             or (mode == "sp" and getgenv().PHYS_CHANNEL)
+            or (mode == "webhook" and getgenv().WEBHOOK_CHANNEL)
         if not tagged then
             self:postMessage(name, text, "Hidden")
         end
@@ -690,7 +693,6 @@ function CustomChat:send(text)
         end
         if mode == "webhook" and getgenv().WEBHOOK_CHANNEL then
             pcall(function() getgenv().WEBHOOK_CHANNEL:send("M" .. string.char(0) .. name .. string.char(0) .. text) end)
-            self:postMessage(name, text, "Hidden", "WEBHOOK")
             return
         end
         if mode == "tool" and getgenv().TOOL_CHANNEL then
@@ -816,6 +818,9 @@ function CustomChat:onMessage(payload, source)
         sender, text = string.match(payload, "^([^\0]+)\0(.*)$")
     end
     if not sender then sender, text = "System", payload end
+    if source == "webhook" and sender == game:GetService("Players").LocalPlayer.Name then
+        return
+    end
     local key = sender .. "\0" .. text
     local now = os.clock()
     self.seen = self.seen or {}

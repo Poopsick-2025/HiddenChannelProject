@@ -88,6 +88,9 @@ local chat = H.new({ ws = channel, anim = A.new({ delay = 0.1 }) })
 channel:start()
 pcall(function()
     local webhookUrl = getgenv().HiddenChannel_Webhook
+    if getgenv().WEBHOOK_CHANNEL and getgenv().WEBHOOK_CHANNEL.stop then
+        pcall(function() getgenv().WEBHOOK_CHANNEL:stop() end)
+    end
     if webhookUrl then
         local W = load("HiddenChannelProject/WEBHOOK/webhook_channel.luau")
         local wh = W.new({ url = webhookUrl })

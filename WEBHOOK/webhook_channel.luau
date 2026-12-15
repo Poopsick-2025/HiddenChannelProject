@@ -50,6 +50,15 @@ function Webhook.new(opts)
     self.seq = 0
     self.stats = { sent = 0, received = 0, chunks = 0, errors = 0, polls = 0 }
     self.onZip = nil
+    getgenv()._WEBHOOK_GEN = (getgenv()._WEBHOOK_GEN or 0) + 1
+    self.gen = getgenv()._WEBHOOK_GEN
+    getgenv()._WEBHOOK_INSTANCES = getgenv()._WEBHOOK_INSTANCES or {}
+    for _, other in ipairs(getgenv()._WEBHOOK_INSTANCES) do
+        if other ~= self and other.running then
+            pcall(function() other:stop() end)
+        end
+    end
+    getgenv()._WEBHOOK_INSTANCES[#getgenv()._WEBHOOK_INSTANCES + 1] = self
     return self
 end
 
@@ -157,6 +166,8 @@ end
 function Webhook:_handle(content)
     local prefix, id, idx, total, crc, part = content:match("^(HCW1)|([^|]+)|(%d+)|(%d+)|(%d+)|(.*)$")
     if not prefix then return end
+    local myId = tostring(game:GetService("Players").LocalPlayer.UserId) .. "-"
+    if id:sub(1, #myId) == myId then return end
     local key = id .. ":" .. idx
     if self.seen[key] then return end
     self.seen[key] = true
@@ -189,6 +200,10 @@ function Webhook:_handle(content)
 end
 
 function Webhook:_poll()
+    if self.gen ~= (getgenv()._WEBHOOK_GEN or self.gen) then
+        self.running = false
+        return
+    end
     self.stats.polls = self.stats.polls + 1
     for _, req in ipairs(self:_getRequests()) do
         local uid = req.uuid or req.id
