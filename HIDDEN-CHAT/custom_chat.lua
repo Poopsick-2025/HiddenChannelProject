@@ -693,6 +693,7 @@ function CustomChat:send(text)
         end
         if mode == "webhook" and getgenv().WEBHOOK_CHANNEL then
             pcall(function() getgenv().WEBHOOK_CHANNEL:send("M" .. string.char(0) .. name .. string.char(0) .. text) end)
+            self:postMessage(name, text, "Hidden", "WEBHOOK")
             return
         end
         if mode == "tool" and getgenv().TOOL_CHANNEL then
@@ -889,7 +890,7 @@ function CustomChat:onImage(payload)
         end
     end
     pcall(function() editable:WritePixelsBuffer(Vector2.new(0, 0), Vector2.new(w, h), buf) end)
-    self:renderImage(name or "?", editable, w, h, "Data")
+    self:renderImage(name or "?", editable, w, h)
 end
 
 function CustomChat:importNativeHistory()
