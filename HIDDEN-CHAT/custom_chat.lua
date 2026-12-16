@@ -765,6 +765,9 @@ function CustomChat:sendNative(text)
         self:postMessage("System", "send failed: " .. tostring(err), self.channel)
         return nil, tostring(err)
     end
+    if self.channel == "Global" then
+        self:postMessage(game:GetService("Players").LocalPlayer.Name, text, "Global")
+    end
     return true
 end
 
@@ -1153,7 +1156,7 @@ function CustomChat:bindChannels()
             end
         end)
     end)
-    local function handleNative(msg)
+    local function handleNative(msg, forcedTab)
         if not msg or not msg.Text then return end
         if msg.MessageId then
             if seenNative[msg.MessageId] then return end
@@ -1194,7 +1197,7 @@ function CustomChat:bindChannels()
             local channelName = "?"
             pcall(function() channelName = msg.TextChannel and msg.TextChannel.Name or "?" end)
             if channelName == self.name or channelName == "Hidden" then return end
-            local tab = channelName:lower():find("global") and "Global" or "Here"
+            local tab = forcedTab or (channelName:lower():find("global") and "Global" or "Here")
             self:postMessage(name, shown, tab)
     end
     local ok, conn = pcall(function()
@@ -1206,7 +1209,7 @@ function CustomChat:bindChannels()
     end)
     pcall(function()
         self._universeConn = game:GetService("TextChatService").UniverseChatMessageReceived:Connect(function(msg)
-            handleNative(msg)
+            handleNative(msg, "Global")
         end)
     end)
 end
