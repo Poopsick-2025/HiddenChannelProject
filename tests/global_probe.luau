@@ -36,69 +36,70 @@ end
 
 log("place", game.PlaceId)
 log("job", game.JobId)
-log("guiService_menuOpen", game:GetService("GuiService").MenuIsOpen)
+log("menuOpen", game:GetService("GuiService").MenuIsOpen)
 
-pcall(function()
-    tcs.UniverseChatChannelAllocated:Connect(function(ctx)
-        events[#events + 1] = "universe_allocated:" .. tostring(ctx)
+local channels = tcs:FindFirstChild("TextChannels") or tcs
+local global = channels:FindFirstChild("RBXGlobal")
+if not global then
+    local ok, ch = pcall(function()
+        local c = Instance.new("TextChannel")
+        c.Name = "RBXGlobal"
+        c.Parent = channels
+        return c
     end)
-end)
-pcall(function()
-    tcs.UniverseChatMessageReceived:Connect(function(msg)
-        events[#events + 1] = "universe_message:" .. tostring(msg and msg.Text)
-    end)
-end)
-
-log("context_before", select(2, pcall(function() return tcs:HasAllocatedUniverseChatContext("") end)))
-log("send_universe_ok", pcall(function() return tcs:SendUniverseChatMessageAsync("hc-universe-probe", "") end))
-task.wait(2)
-log("context_after", select(2, pcall(function() return tcs:HasAllocatedUniverseChatContext("") end)))
-
-local general
-local channels = {}
-for _, d in ipairs(tcs:GetDescendants()) do
-    if d:IsA("TextChannel") then
-        channels[#channels + 1] = d:GetFullName()
-        if d.Name == "RBXGeneral" then general = d end
-    end
+    if ok then global = ch end
 end
-log("channels", table.concat(channels, " ; "))
-log("input_target", select(2, pcall(function() return tcs.ChatInputBarConfiguration.TargetTextChannel end)))
+log("RBXGlobal", global ~= nil)
+
+local inputCfg = tcs:FindFirstChild("ChatInputBarConfiguration")
+local prevTarget = nil
+if inputCfg then
+    prevTarget = select(2, pcall(function() return inputCfg.TargetTextChannel end))
+    if global then
+        pcall(function() inputCfg.TargetTextChannel = global end)
+    end
+    log("inputTarget", select(2, pcall(function() return inputCfg.TargetTextChannel end)))
+end
 
 local win = Instance.new("TextChannelWindow")
-log("window_created", win ~= nil)
-log("window_target_set", select(1, pcall(sethiddenproperty, win, "Target", general)))
-log("window_target_read", read(win, "Target"))
+log("windowTargetSet", select(1, pcall(sethiddenproperty, win, "Target", global)))
+
+log("ctxBefore", select(2, pcall(function() return tcs:HasAllocatedUniverseChatContext("") end)))
+
+local function hookOnce(signal, name, mapFn)
+    local ok = pcall(function()
+        signal:Once(function(...)
+            local okMap, value = pcall(mapFn, ...)
+            events[#events + 1] = name .. " => " .. tostring(okMap and value or "?")
+        end)
+    end)
+    return ok
+end
+
+hookOnce(tcs.UniverseChatMessageReceived, "UniverseChatMessageReceived", function(m)
+    return tostring(m and m.Text) .. " | channel=" .. tostring(m and m.TextChannel and m.TextChannel.Name) .. " | source=" .. tostring(m and m.TextSource and m.TextSource.Name)
+end)
+hookOnce(tcs.UniverseChatChannelAllocated, "UniverseChatChannelAllocated", function(ctx)
+    return tostring(ctx)
+end)
+hookOnce(tcs.MessageReceived, "MessageReceived", function(m)
+    return tostring(m and m.Text) .. " | channel=" .. tostring(m and m.TextChannel and m.TextChannel.Name) .. " | prefix=" .. tostring(m and m.PrefixText)
+end)
+hookOnce(tcs.SendingMessage, "SendingMessage", function(m)
+    return tostring(m and m.Text) .. " | channel=" .. tostring(m and m.TextChannel and m.TextChannel.Name)
+end)
+
+log("sendUniverseOk", pcall(function() return tcs:SendUniverseChatMessageAsync("once-universe-probe", "") end))
+task.wait(1)
+local general = channels:FindFirstChild("RBXGeneral")
+log("sendGeneralOk", general and select(1, pcall(function() return general:SendAsync("once-general-probe") end)) or false)
+task.wait(4)
+
+if inputCfg and prevTarget then
+    pcall(function() inputCfg.TargetTextChannel = prevTarget end)
+end
 win:Destroy()
 
-local char = lp.Character
-local hrp = char and char:FindFirstChild("HumanoidRootPart")
-local tool = Instance.new("Tool")
-local handle = Instance.new("Part")
-handle.Name = "Handle"
-handle.Size = Vector3.new(1, 1, 1)
-handle.Anchored = true
-handle.CanCollide = false
-handle.Parent = tool
-tool.Parent = char
-task.wait(0.2)
-
-log("handle_RepRoot_before", read(handle, "PhysicsRepRootPart"))
-log("handle_RepRoot_set", select(1, pcall(sethiddenproperty, handle, "PhysicsRepRootPart", hrp)))
-log("handle_RepRoot_after", read(handle, "PhysicsRepRootPart"))
-log("handle_RepRef_before", read(handle, "PhysicsRepRootRef"))
-local okRef, ref = pcall(InstanceHandle.new, hrp)
-log("handle_RepRef_make", okRef)
-if okRef then
-    log("handle_RepRef_set", select(1, pcall(sethiddenproperty, handle, "PhysicsRepRootRef", ref)))
-    log("handle_RepRef_after", read(handle, "PhysicsRepRootRef"))
-end
-log("handle_PhysProps", read(handle, "CustomPhysicalProperties"))
-log("handle_RootPriority", read(handle, "RootPriority"))
-log("handle_GetPhysicsCost", select(2, pcall(handle.GetPhysicsCost, handle)))
-tool:Destroy()
-
-task.wait(1)
 for i, e in ipairs(events) do
     log("event_" .. i, e)
 end
