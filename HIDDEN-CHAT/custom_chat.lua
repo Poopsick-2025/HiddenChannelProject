@@ -2,6 +2,19 @@
 local CustomChat = {}
 CustomChat.__index = CustomChat
 
+local Services = setmetatable({}, {
+    __index = function(self, name)
+        local ok, svc = pcall(function()
+            return cloneref(game:GetService(name))
+        end)
+        if ok then
+            rawset(self, name, svc)
+            return svc
+        end
+        error("Invalid Service: " .. tostring(name))
+    end,
+})
+
 local function loadM(envKey, path)
     local ok, src = pcall(function() return getgenv()[envKey] end)
     if not ok or type(src) ~= "string" or #src == 0 then src = nil end
@@ -34,9 +47,9 @@ local DIM = Color3.fromRGB(175, 175, 175)
 local function getParent()
     local ok, h = pcall(gethui)
     if ok and h then return h end
-    local ok2, cg = pcall(function() return game:GetService("CoreGui") end)
+    local ok2, cg = pcall(function() return Services.CoreGui end)
     if ok2 and cg then return cg end
-    return game:GetService("Players").LocalPlayer:FindFirstChildWhichIsA("PlayerGui")
+    return Services.Players.LocalPlayer:FindFirstChildWhichIsA("PlayerGui")
 end
 
 local function make(class, props, parent)
@@ -83,6 +96,7 @@ function CustomChat.new(opts)
     self.log = stored.entries
     getgenv()["ttsScrollView"] = self.log
     self:buildGui()
+    self:ensureGlobalChannel()
     self:restoreLog()
     self:applyMenuHide()
     self:bindChannels()
@@ -161,7 +175,7 @@ function CustomChat:buildGui()
     end)
 
     pcall(function()
-        game:GetService("ContextActionService"):BindActionAtPriority("HiddenChatSlash", function(_, state, input)
+        Services.ContextActionService:BindActionAtPriority("HiddenChatSlash", function(_, state, input)
             if self.gui and self.gui.Enabled and input.KeyCode == Enum.KeyCode.Slash then
                 if self.input and not self.input:IsFocused() then
                     pcall(function() self.input:CaptureFocus() end)
@@ -249,7 +263,7 @@ local OWN_COMMANDS = {
 function CustomChat:collectCommands()
     local list = {}
     local seen = {}
-    local tcs = game:GetService("TextChatService")
+    local tcs = Services.TextChatService
     for _, d in ipairs(tcs:GetDescendants()) do
         if d:IsA("TextChatCommand") then
             for _, prop in ipairs({ "PrimaryAlias", "SecondaryAlias" }) do
@@ -306,7 +320,7 @@ function CustomChat:updateCommands(text)
 end
 
 function CustomChat:findNativeChannel()
-    local tcs = game:GetService("TextChatService")
+    local tcs = Services.TextChatService
     for _, d in ipairs(tcs:GetDescendants()) do
         if d:IsA("TextChannel") and d.Name == "RBXGeneral" then
             return d
@@ -339,6 +353,24 @@ function CustomChat:clearTab(tabName)
     end
 end
 
+function CustomChat:ensureGlobalChannel()
+    local tcs = Services.TextChatService
+    local channels = tcs:FindFirstChild("TextChannels") or tcs
+    local global = channels:FindFirstChild("RBXGlobal")
+    if not global then
+        local ok, ch = pcall(function()
+            local c = Instance.new("TextChannel")
+            c.Name = "RBXGlobal"
+            c.Parent = channels
+            return c
+        end)
+        global = ok and ch or nil
+    end
+    self._globalChannel = global
+    self._generalChannel = channels:FindFirstChild("RBXGeneral")
+    return global
+end
+
 function CustomChat:setChannel(name)
     self.channel = name
     for tabName, tab in pairs(self.tabs) do
@@ -350,6 +382,15 @@ function CustomChat:setChannel(name)
     end
     if self.input then
         self.input.PlaceholderText = (name == "Hidden") and "Hidden message..." or "To chat click here or press / key"
+    end
+    local tcs = Services.TextChatService
+    local inputCfg = tcs:FindFirstChild("ChatInputBarConfiguration")
+    if inputCfg then
+        if name == "Global" and self._globalChannel then
+            pcall(function() inputCfg.TargetTextChannel = self._globalChannel end)
+        elseif self._generalChannel then
+            pcall(function() inputCfg.TargetTextChannel = self._generalChannel end)
+        end
     end
     if self._attachBtn then
         self._attachBtn.Visible = (name == "Hidden")
@@ -368,7 +409,7 @@ end
 
 function CustomChat:startWhisper(name)
     if not self.input then return end
-    local lp = game:GetService("Players").LocalPlayer
+    local lp = Services.Players.LocalPlayer
     local label = tostring(name)
     if label == "System" or label == lp.Name or label == lp.DisplayName then
         self:postMessage("System", "cannot whisper to " .. label, self.channel)
@@ -389,7 +430,7 @@ function CustomChat:postMessage(sender, text, tabName, tag)
     if not list then return end
     self.count = self.count + 1
     local frame = make("TextButton", { Name = tostring(sender) .. "-" .. tostring(self.count), LayoutOrder = self.count, Size = UDim2.new(1, 0, 0, 0), AutomaticSize = Enum.AutomaticSize.Y, BackgroundTransparency = 1, Text = "", AutoButtonColor = false }, list)
-    local lp = game:GetService("Players").LocalPlayer
+    local lp = Services.Players.LocalPlayer
     if tostring(sender) ~= "System" and tostring(sender) ~= lp.Name and self:findPlayer(tostring(sender)) then
         frame.Activated:Connect(function()
             self:startWhisper(tostring(sender))
@@ -537,8 +578,8 @@ function CustomChat:openPreviewWindow(name, editable, w, h)
             applyZoom()
         end
     end)
-    local cas = game:GetService("ContextActionService")
-    local uis = game:GetService("UserInputService")
+    local cas = Services.ContextActionService
+    local uis = Services.UserInputService
     pcall(function()
         cas:BindActionAtPriority("HiddenChatPreviewSink", function(_, state, input)
             if not win.Parent then
@@ -587,7 +628,7 @@ function CustomChat:openPreviewWindow(name, editable, w, h)
 end
 
 function CustomChat:findPlayer(name)
-    for _, p in ipairs(game:GetService("Players"):GetPlayers()) do
+    for _, p in ipairs(Services.Players:GetPlayers()) do
         if p.Name:lower() == tostring(name):lower() or p.DisplayName:lower() == tostring(name):lower() then
             return p
         end
@@ -601,11 +642,11 @@ function CustomChat:sendNativeWhisper(targetName, msg)
         self:postMessage("System", "player not found: " .. tostring(targetName), self.channel)
         return nil
     end
-    if target == game:GetService("Players").LocalPlayer then
+    if target == Services.Players.LocalPlayer then
         self:postMessage("System", "cannot whisper to yourself", self.channel)
         return nil
     end
-    local ok2, err = pcall(function() return game:GetService("Players"):WhisperChat(msg, target) end)
+    local ok2, err = pcall(function() return Services.Players:WhisperChat(msg, target) end)
     if not ok2 then
         self:postMessage("System", "whisper send: " .. tostring(err), self.channel)
         return nil
@@ -615,7 +656,7 @@ function CustomChat:sendNativeWhisper(targetName, msg)
 end
 
 function CustomChat:send(text)
-    local name = game:GetService("Players").LocalPlayer.Name
+    local name = Services.Players.LocalPlayer.Name
     self._lastActivity = os.clock()
     if text == "/show" then
         if self.gui then self.gui.Enabled = true end
@@ -626,7 +667,7 @@ function CustomChat:send(text)
         if self.channel == "Hidden" then
             self:postMessage("you", "→ " .. to .. ": " .. private, "Hidden")
             if self.ws then
-                local me = game:GetService("Players").LocalPlayer.Name
+                local me = Services.Players.LocalPlayer.Name
                 pcall(function() self.ws:send("W" .. string.char(0) .. to .. string.char(0) .. me .. string.char(0) .. private) end)
             end
         else
@@ -645,7 +686,7 @@ function CustomChat:send(text)
             end
             self:postMessage("you", "→ " .. target .. ": " .. msg, "Hidden")
             if self.ws then
-                local me = game:GetService("Players").LocalPlayer.Name
+                local me = Services.Players.LocalPlayer.Name
                 pcall(function() self.ws:send("W" .. string.char(0) .. target .. string.char(0) .. me .. string.char(0) .. msg) end)
             end
             return
@@ -664,7 +705,7 @@ function CustomChat:send(text)
         end
         if self.channel == "Hidden" and cmd == "/who" then
             local names = {}
-            for _, p in ipairs(game:GetService("Players"):GetPlayers()) do names[#names + 1] = p.Name end
+            for _, p in ipairs(Services.Players:GetPlayers()) do names[#names + 1] = p.Name end
             self:postMessage("Players", table.concat(names, ", "), "Hidden")
             return
         end
@@ -700,7 +741,7 @@ function CustomChat:send(text)
             local tc = getgenv().TOOL_CHANNEL
             if not tc.running then
                 tc.OnMessage = function(player, msgText)
-                    local lpp = game:GetService("Players").LocalPlayer
+                    local lpp = Services.Players.LocalPlayer
                     if player ~= lpp then
                         self:onMessage(tostring(player.Name) .. string.char(0) .. tostring(msgText), "tool")
                     end
@@ -715,7 +756,7 @@ function CustomChat:send(text)
             local pc = getgenv().PHYS_CHANNEL
             if not pc.running then
                 pc.OnMessage = function(player, msgText)
-                    local lp = game:GetService("Players").LocalPlayer
+                    local lp = Services.Players.LocalPlayer
                     if player ~= lp then
                         self:onMessage(tostring(player.Name) .. string.char(0) .. tostring(msgText), "sp")
                     end
@@ -723,7 +764,7 @@ function CustomChat:send(text)
                 pcall(function() pc:connect() end)
             end
             pcall(function() pc:sendAsync(text) end)
-            self:postMessage(game:GetService("Players").LocalPlayer.Name, text, "Hidden", "SP")
+            self:postMessage(Services.Players.LocalPlayer.Name, text, "Hidden", "SP")
             return
         end
         if mode == "micup-tts" and getgenv().MICUP_TTS then
@@ -746,7 +787,7 @@ end
 
 function CustomChat:sendNative(text)
     local ch = self:findNativeChannel()
-    local tcs = game:GetService("TextChatService")
+    local tcs = Services.TextChatService
     local ok, err = false, nil
     if self.channel == "Global" then
         ok, err = pcall(function() return tcs:SendUniverseChatMessageAsync(text, "") end)
@@ -766,7 +807,7 @@ function CustomChat:sendNative(text)
         return nil, tostring(err)
     end
     if self.channel == "Global" then
-        self:postMessage(game:GetService("Players").LocalPlayer.Name, text, "Global")
+        self:postMessage(Services.Players.LocalPlayer.Name, text, "Global")
     end
     return true
 end
@@ -822,7 +863,7 @@ function CustomChat:onMessage(payload, source)
         sender, text = string.match(payload, "^([^\0]+)\0(.*)$")
     end
     if not sender then sender, text = "System", payload end
-    if source == "webhook" and sender == game:GetService("Players").LocalPlayer.Name then
+    if source == "webhook" and sender == Services.Players.LocalPlayer.Name then
         return
     end
     local key = sender .. "\0" .. text
@@ -850,7 +891,7 @@ end
 function CustomChat:onImageUrl(payload)
     local name, url = string.match(payload, "^([^\0]*)\0(.*)$")
     if not url then return end
-    local A = cloneref(game:GetService("AssetService"))
+    local A = cloneref(Services.AssetService)
     local ok, editable = pcall(function() return A:CreateEditableImageFromDownloadAsync(url) end)
     if ok and editable then
         local sz = editable.Size
@@ -872,7 +913,7 @@ function CustomChat:onImage(payload)
     local palette = {}
     for c in string.gmatch(colors or "", "[^,]+") do palette[#palette + 1] = c end
     local Hex = loadM("HEX_SRC", "HiddenChannelProject/MICUP-TTS/hex.luau")
-    local A = cloneref(game:GetService("AssetService"))
+    local A = cloneref(Services.AssetService)
     local ok, editable = pcall(function() return A:CreateEditableImage({ Size = Vector2.new(w, h) }) end)
     if not ok or not editable then return end
     local bufLen = w * h * 4
@@ -897,7 +938,7 @@ function CustomChat:onImage(payload)
 end
 
 function CustomChat:importNativeHistory()
-    local ec = game:GetService("CoreGui"):FindFirstChild("ExperienceChat")
+    local ec = Services.CoreGui:FindFirstChild("ExperienceChat")
     if not ec then return 0 end
     local key = "HiddenChannel_HistoryImported_" .. tostring(game.JobId)
     if getgenv()[key] then return 0 end
@@ -905,6 +946,14 @@ function CustomChat:importNativeHistory()
     local sv = nil
     pcall(function()
         sv = ec.appLayout.chatWindow.contentFrame.scrollingView.bottomLockedScrollView.scrollView
+    end)
+    local tab = "Here"
+    pcall(function()
+        local cfg = Services.TextChatService:FindFirstChild("ChatInputBarConfiguration")
+        local target = cfg and cfg.TargetTextChannel
+        if target and target.Name:lower():find("global") then
+            tab = "Global"
+        end
     end)
     local n = 0
     if sv then
@@ -926,8 +975,17 @@ function CustomChat:importNativeHistory()
                     plain = plain:sub(#lead + 1):gsub("^%s+", "")
                 end
                 plain = plain:gsub("&apos;", "'"):gsub("&quot;", '"'):gsub("&lt;", "<"):gsub("&gt;", ">"):gsub("&amp;", "&")
-                self:postMessage(sender, plain, "Here")
-                n = n + 1
+                local duplicate = false
+                for _, e in ipairs(self.log) do
+                    if e.sender == sender and e.text == plain then
+                        duplicate = true
+                        break
+                    end
+                end
+                if not duplicate then
+                    self:postMessage(sender, plain, tab)
+                    n = n + 1
+                end
             end
         end
     end
@@ -935,7 +993,7 @@ function CustomChat:importNativeHistory()
 end
 
 function CustomChat:hookTopbarChat()
-    local cg = game:GetService("CoreGui")
+    local cg = Services.CoreGui
     pcall(function() self:importNativeHistory() end)
     self.experienceChat = cg:FindFirstChild("ExperienceChat")
     if self.experienceChat then
@@ -950,11 +1008,11 @@ function CustomChat:hookTopbarChat()
         end
     end
     if not self._expWatch then
-        self._expWatch = game:GetService("RunService").Heartbeat:Connect(function()
+        self._expWatch = Services.RunService.Heartbeat:Connect(function()
             if self.experienceChat and self.experienceChat.Enabled then
                 pcall(function() self.experienceChat.Enabled = false end)
             end
-            local top = game:GetService("CoreGui"):FindFirstChild("TopBarApp")
+            local top = Services.CoreGui:FindFirstChild("TopBarApp")
             if top then
                 for _, d in ipairs(top:GetDescendants()) do
                     if (d:IsA("TextLabel") or d:IsA("TextButton")) and d.Name == "Text" and d.Text ~= "" and d.Text:match("^%d+$") then
@@ -1019,7 +1077,7 @@ function CustomChat:attachFile(path)
             local N = string.char(0)
             local header = string.format("%d;%d;%d;%d;%s", spec.width or 0, spec.height or 0, spec.strip or 8, #(spec.palette or {}), table.concat(spec.palette or {}, ","))
             local strips = table.concat(spec.strips or {}, "|")
-            local name = game:GetService("Players").LocalPlayer.Name
+            local name = Services.Players.LocalPlayer.Name
             self:onImage(name .. N .. header .. N .. strips)
             if self.ws and self.ws.running and self.ws.sendZip then
                 return self.ws:sendZip("img_" .. name, header .. N .. strips)
@@ -1048,7 +1106,7 @@ function CustomChat:transportTag()
 end
 
 function CustomChat:sendImageUrl(url)
-    local name = game:GetService("Players").LocalPlayer.Name
+    local name = Services.Players.LocalPlayer.Name
     local N = string.char(0)
     self:onImageUrl(name .. N .. url)
     local eff = self:effectiveTransport()
@@ -1083,7 +1141,7 @@ function CustomChat:onRawImage(name, payload)
     local w, h, raw = payload:match("^E;(%d+);(%d+);(.*)$")
     if not w then return end
     w, h = tonumber(w), tonumber(h)
-    local A = cloneref(game:GetService("AssetService"))
+    local A = cloneref(Services.AssetService)
     local ok, editable = pcall(function() return A:CreateEditableImage({ Size = Vector2.new(w, h) }) end)
     if not ok or not editable then return end
     local buf = buffer.fromstring(raw)
@@ -1101,7 +1159,7 @@ function CustomChat:bindChannels()
         if ok and conn then
             self._animConn = conn
             conn.OnMessage:Connect(function(player, text)
-                if player ~= game:GetService("Players").LocalPlayer then
+                if player ~= Services.Players.LocalPlayer then
                     local sender = "Player"
                     pcall(function() sender = player and player.Name or "Player" end)
                     local payload = tostring(text)
@@ -1131,7 +1189,7 @@ function CustomChat:bindChannels()
                 sender = "Whisper"
             end
             if not target or not msg then return end
-            local me = game:GetService("Players").LocalPlayer.Name
+            local me = Services.Players.LocalPlayer.Name
             if target:lower() == me:lower() then
                 self:postMessage(tostring(sender), "[whisper] " .. msg, "Hidden")
             end
@@ -1149,8 +1207,9 @@ function CustomChat:bindChannels()
     end
     local coreIds = {}
     local seenNative = {}
+    local seenUniverse = {}
     pcall(function()
-        self._coreConn = game:GetService("TextChatService").CoreMessageReceived:Connect(function(msg)
+        self._coreConn = Services.TextChatService.CoreMessageReceived:Connect(function(msg)
             if msg and msg.MessageId then
                 coreIds[msg.MessageId] = true
             end
@@ -1201,26 +1260,32 @@ function CustomChat:bindChannels()
             self:postMessage(name, shown, tab)
     end
     local ok, conn = pcall(function()
-        return game:GetService("TextChatService").MessageReceived:Connect(handleNative)
+        return Services.TextChatService.MessageReceived:Connect(handleNative)
     end)
     self._nativeConn = ok and conn or nil
     pcall(function()
-        self._sendingConn = game:GetService("TextChatService").SendingMessage:Connect(handleNative)
+        self._sendingConn = Services.TextChatService.SendingMessage:Connect(handleNative)
     end)
     pcall(function()
-        self._universeConn = game:GetService("TextChatService").UniverseChatMessageReceived:Connect(function(msg)
+        self._universeConn = Services.TextChatService.UniverseChatMessageReceived:Connect(function(msg)
+            local id = nil
+            pcall(function() id = msg and msg.MessageId end)
+            if id then
+                if seenUniverse[id] then return end
+                seenUniverse[id] = true
+            end
             handleNative(msg, "Global")
         end)
     end)
 end
 
 function CustomChat:startFade()
-    local RunService = game:GetService("RunService")
+    local RunService = Services.RunService
     self._hb = RunService.Heartbeat:Connect(function()
         local now = os.clock()
         if self._lastFade and now - self._lastFade < 0.1 then return end
         self._lastFade = now
-        local ec = game:GetService("CoreGui"):FindFirstChild("ExperienceChat")
+        local ec = Services.CoreGui:FindFirstChild("ExperienceChat")
         local app = ec and ec:FindFirstChild("appLayout")
         local sv = app and app:FindFirstChild("chatWindow") and app.chatWindow:FindFirstChild("contentFrame")
         sv = sv and sv:FindFirstChild("scrollingView")
@@ -1247,7 +1312,7 @@ function CustomChat:startFade()
         if self._lastActivity and now - self._lastActivity < 5 then
             target = 0
         end
-        if self._guiWasEnabled ~= nil and not game:GetService("GuiService").MenuIsOpen then
+        if self._guiWasEnabled ~= nil and not Services.GuiService.MenuIsOpen then
             if self.gui then
                 self.gui.Enabled = self._guiWasEnabled
             end
@@ -1263,7 +1328,7 @@ function CustomChat:startFade()
 end
 
 function CustomChat:applyMenuHide()
-    local gs = game:GetService("GuiService")
+    local gs = Services.GuiService
     if self._menuOpenConn then
         return
     end
