@@ -6,6 +6,21 @@ local LEVELS = 16
 local STEP = 0.001
 local WINDOW = LEVELS * STEP
 local MAGIC = { 15, 0, 15, 0 }
+local NETLESS_VELOCITY = Vector3.new(0, 30.15, 0)
+local NETLESS_MAGNITUDE = NETLESS_VELOCITY.Magnitude
+local NETLESS_MASK = Vector3.new(1, 0, 1)
+
+local function netlessVelocity(velocity)
+    local magnitude = velocity.Magnitude
+    if magnitude > 1 and magnitude < 100 then
+        local unit = velocity.Unit
+        if unit.Y > 0.25 or unit.Y < -0.75 then
+            return velocity * (NETLESS_MAGNITUDE / velocity.Y)
+        end
+        velocity = unit * 125
+    end
+    return (velocity * NETLESS_MASK) + NETLESS_VELOCITY
+end
 
 local function crc16(data)
     local crc = 0xFFFF
@@ -147,6 +162,20 @@ function ToolChannel:_apply()
     local target = grid + Vector3.new(self._symbol * STEP, 0, 0)
     pcall(function()
         part.CFrame = CFrame.new(target) * part.CFrame.Rotation
+    end)
+    local char = self.lp.Character
+    local hrp = char and char:FindFirstChild("HumanoidRootPart")
+    if hrp and type(sethiddenproperty) == "function" then
+        pcall(sethiddenproperty, part, "PhysicsRepRootPart", hrp)
+        if type(InstanceHandle) == "table" and type(InstanceHandle.new) == "function" then
+            local ok, ref = pcall(InstanceHandle.new, hrp)
+            if ok then
+                pcall(sethiddenproperty, part, "PhysicsRepRootRef", ref)
+            end
+        end
+    end
+    pcall(function()
+        part.AssemblyLinearVelocity = netlessVelocity(part.AssemblyLinearVelocity)
     end)
 end
 
@@ -311,6 +340,13 @@ end
 
 function ToolChannel:close()
     self.running = false
+    if self._claimed then
+        local handle = self._claimed:FindFirstChild("Handle")
+        if handle then
+            pcall(function() sethiddenproperty(handle, "PhysicsRepRootPart", nil) end)
+            pcall(function() sethiddenproperty(handle, "PhysicsRepRootRef", nil) end)
+        end
+    end
     if self._anchor then
         pcall(function() self._anchor:Destroy() end)
         self._anchor = nil
