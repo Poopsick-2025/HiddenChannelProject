@@ -96,6 +96,13 @@ function CustomChat.new(opts)
     self.logStore = stored
     self.log = stored.entries
     getgenv()["ttsScrollView"] = self.log
+    local adv = getgenv()["HiddenChannelSettings"]
+    if type(adv) == "table" then
+        if adv.Prefix then self.settings.prefix = adv.Prefix end
+        if adv.Webhook then getgenv().HiddenChannel_Webhook = adv.Webhook end
+        if adv.WebSocket then getgenv()["HiddenChannel_WS"] = adv.WebSocket end
+    end
+    self.settings.prefix = self.settings.prefix or "/"
     self:buildGui()
     self:ensureGlobalChannel()
     self:restoreLog()
@@ -681,9 +688,22 @@ function CustomChat:send(text)
         end
         return
     end
-    if text:sub(1, 1) == "/" then
-        local cmd, rest = text:match("^(/%S+)%s*(.*)$")
-        cmd = cmd and cmd:lower() or ""
+    local prefix = self.settings.prefix or "/"
+    if text:sub(1, #prefix) == prefix then
+        local body = text:sub(#prefix + 1)
+        local cmd, rest = body:match("^(%S+)%s*(.*)$")
+        cmd = cmd and ("/" .. cmd:lower()) or ""
+        if cmd == "/global" and rest ~= "" then
+            pcall(function() return Services.TextChatService:SendUniverseChatMessageAsync(rest, "") end)
+            self:postMessage(name, rest, "Global")
+            return
+        end
+        if cmd == "/here" and rest ~= "" then
+            local hereCh = self:findNativeChannel()
+            if hereCh then pcall(function() hereCh:SendAsync(rest) end) end
+            self:postMessage(name, rest, "Here")
+            return
+        end
         if self.channel == "Hidden" and (cmd == "/w" or cmd == "/whisper") then
             local target, msg = rest:match("^(%S+)%s+(.+)$")
             if not target or not msg then
@@ -1479,12 +1499,58 @@ function CustomChat:refreshSettings()
         item.Activated:Connect(function()
             self.settings[def.key] = not self.settings[def.key]
             self:saveSettings()
-            if def.key == "blockEscMenu" then
-                self:applyMenuHide()
-            end
             self:refreshSettings()
         end)
     end
+    local advBtn = make("TextButton", { Name = "Advanced", Size = UDim2.new(1, 0, 0, 26), BackgroundColor3 = SURFACE, BorderSizePixel = 0, Text = "Advanced...", TextColor3 = FG, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 12 }, rows)
+    setFont(advBtn, Enum.FontWeight.Medium)
+    make("UICorner", { CornerRadius = UDim.new(0, 5) }, advBtn)
+    advBtn.Activated:Connect(function() self:openAdvanced() end)
+end
+
+function CustomChat:openAdvanced()
+    if self.advancedPanel then
+        self.advancedPanel:Destroy()
+        self.advancedPanel = nil
+        return
+    end
+    local panel = make("Frame", { Name = "AdvancedPanel", Size = UDim2.fromOffset(320, 200), Position = UDim2.fromOffset(40, 60), BackgroundColor3 = BG, BorderSizePixel = 1, BorderColor3 = Color3.fromRGB(60, 60, 70), ZIndex = 15 }, self.gui)
+    make("UICorner", { CornerRadius = UDim.new(0, 8) }, panel)
+    local title = make("TextLabel", { Size = UDim2.new(1, -30, 0, 22), Position = UDim2.fromOffset(8, 2), BackgroundTransparency = 1, Text = "Advanced", TextColor3 = FG, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 16 }, panel)
+    setFont(title, Enum.FontWeight.Bold)
+    local close = make("TextButton", { Size = UDim2.fromOffset(20, 18), Position = UDim2.new(1, -26, 0, 4), BackgroundColor3 = Color3.fromRGB(200, 48, 48), Text = "X", TextColor3 = FG, TextSize = 11, BorderSizePixel = 0, ZIndex = 16 }, panel)
+    close.Activated:Connect(function()
+        panel:Destroy()
+        self.advancedPanel = nil
+    end)
+    local function field(label, value, y)
+        make("TextLabel", { Size = UDim2.fromOffset(80, 24), Position = UDim2.fromOffset(8, y), BackgroundTransparency = 1, Text = label, TextColor3 = DIM, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 16 }, panel)
+        local box = make("TextBox", { Size = UDim2.new(1, -100, 0, 24), Position = UDim2.fromOffset(92, y), BackgroundColor3 = SURFACE, Text = value or "", TextColor3 = FG, TextSize = 11, ClearTextOnFocus = false, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 16 }, panel)
+        return box
+    end
+    local webhookBox = field("WEBHOOK", getgenv().HiddenChannel_Webhook, 30)
+    local wsBox = field("WEBSOCKET", getgenv()["HiddenChannel_WS"], 58)
+    local prefixBox = field("PREFIX", self.settings.prefix, 86)
+    local save = make("TextButton", { Size = UDim2.fromOffset(90, 24), Position = UDim2.fromOffset(8, 120), BackgroundColor3 = Color3.fromRGB(0, 120, 215), Text = "Save", TextColor3 = FG, TextSize = 12, BorderSizePixel = 0, ZIndex = 16 }, panel)
+    save.Activated:Connect(function()
+        self.settings.prefix = (prefixBox.Text ~= "" and prefixBox.Text) or "/"
+        getgenv()["HiddenChannelSettings"] = {
+            Webhook = webhookBox.Text ~= "" and webhookBox.Text or nil,
+            WebSocket = wsBox.Text ~= "" and wsBox.Text or nil,
+            Prefix = self.settings.prefix,
+        }
+        if webhookBox.Text ~= "" then
+            getgenv().HiddenChannel_Webhook = webhookBox.Text
+        end
+        if wsBox.Text ~= "" then
+            getgenv()["HiddenChannel_WS"] = wsBox.Text
+        end
+        self:saveSettings()
+        self:postMessage("System", "advanced settings saved", self.channel)
+        panel:Destroy()
+        self.advancedPanel = nil
+    end)
+    self.advancedPanel = panel
 end
 
 return CustomChat
