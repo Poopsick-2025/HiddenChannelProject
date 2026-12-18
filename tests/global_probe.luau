@@ -34,6 +34,12 @@ local function read(obj, prop)
     return tostring(value)
 end
 
+pcall(function()
+    game:GetService("GuiService").ErrorMessageChanged:Connect(function(str)
+        print(os.clock(), '- LocalPlayer:Kick("' .. tostring(str) .. '")')
+    end)
+end)
+
 log("place", game.PlaceId)
 log("job", game.JobId)
 log("menuOpen", game:GetService("GuiService").MenuIsOpen)

@@ -80,6 +80,7 @@ function CustomChat.new(opts)
     self.tabs = {}
     self.messages = { Here = {}, Global = {}, Hidden = {} }
     self.version = "v7"
+    self._recentSent = {}
     local saved = getgenv()["HiddenChannel_Settings"] or {}
     self.settings = {
         compact = saved.compact ~= false,
@@ -330,9 +331,14 @@ function CustomChat:findNativeChannel()
 end
 
 function CustomChat:restoreLog()
+    local lastKey = nil
     for _, e in ipairs(self.log) do
         if e.channel ~= "Hidden" and e.sender and e.text then
-            pcall(function() self:postMessage(e.sender, e.text, e.channel or "Here") end)
+            local key = tostring(e.channel) .. "|" .. tostring(e.sender) .. "|" .. tostring(e.text)
+            if key ~= lastKey then
+                pcall(function() self:postMessage(e.sender, e.text, e.channel or "Here") end)
+                lastKey = key
+            end
         end
     end
 end
@@ -806,6 +812,7 @@ function CustomChat:sendNative(text)
         self:postMessage("System", "send failed: " .. tostring(err), self.channel)
         return nil, tostring(err)
     end
+    self._recentSent[text] = os.clock()
     if self.channel == "Global" then
         self:postMessage(Services.Players.LocalPlayer.Name, text, "Global")
     end
@@ -1217,6 +1224,16 @@ function CustomChat:bindChannels()
     end)
     local function handleNative(msg, forcedTab)
         if not msg or not msg.Text then return end
+        local srcName = nil
+        pcall(function() srcName = msg.TextSource and msg.TextSource.Name end)
+        local lpName = Services.Players.LocalPlayer.Name
+        if srcName == lpName then
+            local t = self._recentSent[msg.Text]
+            if t and os.clock() - t < 5 then return end
+        end
+        local chName = nil
+        pcall(function() chName = msg.TextChannel and msg.TextChannel.Name end)
+        if chName == "RBXSystem" then return end
         if msg.MessageId then
             if seenNative[msg.MessageId] then return end
             seenNative[msg.MessageId] = true
