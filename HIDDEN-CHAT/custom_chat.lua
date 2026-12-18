@@ -668,6 +668,27 @@ function CustomChat:sendNativeWhisper(targetName, msg)
     return true
 end
 
+function CustomChat:sendAnimChunks(text)
+    if not self.anim then
+        return
+    end
+    text = tostring(text)
+    if #text > 500 then
+        text = text:sub(1, 500)
+    end
+    local size = 100
+    local total = math.max(1, math.ceil(#text / size))
+    task.spawn(function()
+        for i = 1, total do
+            local part = text:sub((i - 1) * size + 1, i * size)
+            pcall(function()
+                self.anim:sendAsync(string.format("C%d/%d|%s", i, total, part))
+            end)
+            task.wait(0.3)
+        end
+    end)
+end
+
 function CustomChat:send(text)
     local name = Services.Players.LocalPlayer.Name
     self._lastActivity = os.clock()
@@ -804,7 +825,7 @@ function CustomChat:send(text)
         if self.ws then
             pcall(function() self.ws:send("M\0" .. name .. "\0" .. text) end)
         elseif self.anim then
-            pcall(function() self.anim:sendAsync(text) end)
+            self:sendAnimChunks(text)
         end
     else
         self:sendNative(text)
@@ -1190,6 +1211,23 @@ function CustomChat:bindChannels()
                     local sender = "Player"
                     pcall(function() sender = player and player.Name or "Player" end)
                     local payload = tostring(text)
+                    local ci, ct, cbody = payload:match("^C(%d+)/(%d+)|(.*)$")
+                    if ci then
+                        self._animBuf = self._animBuf or {}
+                        local buf = self._animBuf[sender]
+                        if not buf or buf.total ~= tonumber(ct) then
+                            buf = { total = tonumber(ct), parts = {} }
+                            self._animBuf[sender] = buf
+                        end
+                        buf.parts[tonumber(ci)] = cbody
+                        for i = 1, buf.total do
+                            if not buf.parts[i] then
+                                return
+                            end
+                        end
+                        payload = table.concat(buf.parts, "", 1, buf.total)
+                        self._animBuf[sender] = nil
+                    end
                     if payload:sub(1, 2) == "I|" then
                         self:onImage(sender .. string.char(0) .. payload:sub(3))
                     elseif payload:sub(1, 2) == "R|" then
@@ -1537,6 +1575,16 @@ function CustomChat:refreshSettings()
     setFont(advBtn, Enum.FontWeight.Medium)
     make("UICorner", { CornerRadius = UDim.new(0, 5) }, advBtn)
     advBtn.Activated:Connect(function() self:openAdvanced() end)
+    local copyLogs = make("TextButton", { Name = "CopyLogs", Size = UDim2.new(1, 0, 0, 26), BackgroundColor3 = SURFACE, BorderSizePixel = 0, Text = "Copy Logs (JSON)", TextColor3 = FG, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 12 }, rows)
+    setFont(copyLogs, Enum.FontWeight.Medium)
+    make("UICorner", { CornerRadius = UDim.new(0, 5) }, copyLogs)
+    copyLogs.Activated:Connect(function()
+        local ok, json = pcall(function() return Services.HttpService:JSONEncode(self.log) end)
+        if ok and type(setclipboard) == "function" then
+            pcall(setclipboard, json)
+        end
+        self:postMessage("System", ok and ("logs copied (" .. #json .. " bytes)") or "log encode failed", self.channel)
+    end)
 end
 
 function CustomChat:openAdvanced()

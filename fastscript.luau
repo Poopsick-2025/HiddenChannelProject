@@ -9,7 +9,17 @@ getgenv().HiddenChannel_Webhook = getgenv().HiddenChannel_Webhook or "https://we
 getgenv()["ttsScrollView"] = getgenv()["ttsScrollView"] or {}
 
 local function load(path)
-    local source = game:HttpGet("http://127.0.0.1:8767/" .. path, true)
+    local source = nil
+    local okLocal, localSrc = pcall(game.HttpGet, game, "http://127.0.0.1:8767/" .. path, true)
+    if okLocal and type(localSrc) == "string" and #localSrc > 0 then
+        source = localSrc
+    end
+    if not source then
+        local okGh, ghSrc = pcall(game.HttpGet, game, "https://raw.githubusercontent.com/Poopsick-2025/HiddenChannelProject/main/" .. path, true)
+        if okGh and type(ghSrc) == "string" and #ghSrc > 0 then
+            source = ghSrc
+        end
+    end
     if type(source) ~= "string" or #source == 0 then
         error("Failed to load: " .. path)
     end
