@@ -48,6 +48,7 @@ function ChatChannel.new(opts)
     self.buffers = {}
     self.seen = {}
     self.seq = 0
+    self.carrier = opts.carrier or "."
     self.running = false
     self.stats = { sent = 0, received = 0, chunks = 0, errors = 0 }
     return self
@@ -111,10 +112,10 @@ function ChatChannel:send(data)
     local total = math.max(1, math.ceil(#encoded / CHUNK))
     local okSent, msg = false, nil
     if type(self.channel.SendInternalAsync) == "function" then
-        okSent, msg = pcall(function() return self.channel:SendInternalAsync(".", "") end)
+        okSent, msg = pcall(function() return self.channel:SendInternalAsync(self.carrier, "") end)
     end
     if not okSent or not msg then
-        okSent, msg = pcall(function() return self.channel:SendAsync(".") end)
+        okSent, msg = pcall(function() return self.channel:SendAsync(self.carrier) end)
     end
     local messageId = okSent and msg and msg.MessageId or nil
     if not messageId then return nil, "no_message_id" end
@@ -122,7 +123,7 @@ function ChatChannel:send(data)
     for i = 0, total - 1 do
         local part = encoded:sub(i * CHUNK + 1, (i + 1) * CHUNK)
         local meta = table.concat({ PREFIX, id, tostring(i), tostring(total), tostring(crc), part }, "|")
-        self:_fire(".", meta, messageId)
+        self:_fire(self.carrier, meta, messageId)
         self.stats.chunks = self.stats.chunks + 1
         task.wait(0.05)
     end

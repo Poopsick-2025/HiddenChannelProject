@@ -1032,6 +1032,7 @@ function ChatChannel.new(opts)
     self.buffers = {}
     self.seen = {}
     self.seq = 0
+    self.carrier = opts.carrier or "."
     self.running = false
     self.stats = { sent = 0, received = 0, chunks = 0, errors = 0 }
     return self
@@ -1095,10 +1096,10 @@ function ChatChannel:send(data)
     local total = math.max(1, math.ceil(#encoded / CHUNK))
     local okSent, msg = false, nil
     if type(self.channel.SendInternalAsync) == "function" then
-        okSent, msg = pcall(function() return self.channel:SendInternalAsync(".", "") end)
+        okSent, msg = pcall(function() return self.channel:SendInternalAsync(self.carrier, "") end)
     end
     if not okSent or not msg then
-        okSent, msg = pcall(function() return self.channel:SendAsync(".") end)
+        okSent, msg = pcall(function() return self.channel:SendAsync(self.carrier) end)
     end
     local messageId = okSent and msg and msg.MessageId or nil
     if not messageId then return nil, "no_message_id" end
@@ -1106,7 +1107,7 @@ function ChatChannel:send(data)
     for i = 0, total - 1 do
         local part = encoded:sub(i * CHUNK + 1, (i + 1) * CHUNK)
         local meta = table.concat({ PREFIX, id, tostring(i), tostring(total), tostring(crc), part }, "|")
-        self:_fire(".", meta, messageId)
+        self:_fire(self.carrier, meta, messageId)
         self.stats.chunks = self.stats.chunks + 1
         task.wait(0.05)
     end
@@ -4483,16 +4484,47 @@ function CustomChat:openSettings()
     if self.settingsPanel then
         self.settingsPanel:Destroy()
         self.settingsPanel = nil
+        self.advancedBox = nil
         return
     end
-    local panel = make("Frame", { Name = "CustomSettings", Size = UDim2.fromOffset(210, 130), Position = UDim2.new(0, 260, 0, 44), BackgroundColor3 = BG, BorderSizePixel = 1, BorderColor3 = Color3.fromRGB(60, 60, 70), ZIndex = 10 }, self.root)
+    local panel = make("Frame", { Name = "CustomSettings", Size = UDim2.fromOffset(211, 145), Position = UDim2.new(0, 260, 0, 44), BackgroundColor3 = BG, BorderSizePixel = 1, BorderColor3 = Color3.fromRGB(60, 60, 70), ZIndex = 10 }, self.root)
     make("UICorner", { CornerRadius = UDim.new(0, 8) }, panel)
-    local title = make("TextLabel", { Size = UDim2.new(1, -30, 0, 20), Position = UDim2.fromOffset(8, 2), BackgroundTransparency = 1, Text = "Settings", TextColor3 = FG, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 11 }, panel)
+    local drag = Instance.new("UIDragDetector")
+    drag.Name = "Drag"
+    pcall(function()
+        drag.DragStyle = Enum.UIDragDetectorDragStyle.TranslatePlane
+        drag.ResponseStyle = Enum.UIDragDetectorResponseStyle.Offset
+    end)
+    drag.Parent = panel
+    local title = make("TextLabel", { Size = UDim2.new(1, -30, 0, 20), Position = UDim2.fromOffset(8, 2), BackgroundTransparency = 1, Text = "Settings", TextWrapped = true, TextColor3 = FG, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 11 }, panel)
     setFont(title, Enum.FontWeight.Bold)
     local close = make("TextButton", { Size = UDim2.fromOffset(20, 18), Position = UDim2.new(1, -24, 0, 3), BackgroundColor3 = SURFACE, Text = "X", TextColor3 = FG, TextSize = 11, BorderSizePixel = 0, ZIndex = 11 }, panel)
-    close.Activated:Connect(function() panel:Destroy(); self.settingsPanel = nil end)
+    close.Activated:Connect(function() panel:Destroy(); self.settingsPanel = nil; self.advancedBox = nil end)
     local rows = make("Frame", { Name = "Rows", Size = UDim2.new(1, -12, 1, -28), Position = UDim2.fromOffset(6, 24), BackgroundTransparency = 1, ZIndex = 11 }, panel)
     make("UIListLayout", { Padding = UDim.new(0, 3) }, rows)
+
+    local advBox = make("Frame", { Name = "AdvancedBox", Size = UDim2.new(1, -12, 0, 170), Position = UDim2.fromOffset(6, 148), BackgroundTransparency = 1, Visible = false, ZIndex = 11 }, panel)
+    local function field(label, value, y)
+        make("TextLabel", { Size = UDim2.fromOffset(80, 24), Position = UDim2.fromOffset(0, y), BackgroundTransparency = 1, Text = label, TextWrapped = true, TextColor3 = DIM, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 12 }, advBox)
+        return make("TextBox", { Size = UDim2.new(1, -84, 0, 24), Position = UDim2.fromOffset(84, y), BackgroundColor3 = SURFACE, Text = value or "", TextColor3 = FG, TextSize = 11, ClearTextOnFocus = false, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 12 }, advBox)
+    end
+    local webhookBox = field("WEBHOOK", getgenv().HiddenChannel_Webhook, 0)
+    local wsBox = field("WEBSOCKET", getgenv()["HiddenChannel_WS"], 28)
+    local prefixBox = field("PREFIX", self.settings.prefix, 56)
+    local save = make("TextButton", { Size = UDim2.fromOffset(90, 24), Position = UDim2.fromOffset(0, 90), BackgroundColor3 = Color3.fromRGB(0, 120, 215), Text = "Save", TextColor3 = FG, TextSize = 12, BorderSizePixel = 0, ZIndex = 12 }, advBox)
+    save.Activated:Connect(function()
+        self.settings.prefix = (prefixBox.Text ~= "" and prefixBox.Text) or "/"
+        getgenv()["HiddenChannelSettings"] = {
+            Webhook = webhookBox.Text ~= "" and webhookBox.Text or nil,
+            WebSocket = wsBox.Text ~= "" and wsBox.Text or nil,
+            Prefix = self.settings.prefix,
+        }
+        if webhookBox.Text ~= "" then getgenv().HiddenChannel_Webhook = webhookBox.Text end
+        if wsBox.Text ~= "" then getgenv()["HiddenChannel_WS"] = wsBox.Text end
+        self:saveSettings()
+        self:postMessage("System", "advanced settings saved", self.channel)
+    end)
+    self.advancedBox = advBox
     self.settingsPanel = panel
     self.settingsRows = rows
     self:refreshSettings()
@@ -4601,50 +4633,18 @@ function CustomChat:refreshSettings()
 end
 
 function CustomChat:openAdvanced()
-    if self.advancedPanel then
-        self.advancedPanel:Destroy()
-        self.advancedPanel = nil
+    local panel = self.settingsPanel
+    local advBox = self.advancedBox
+    if not panel or not advBox then
         return
     end
-    local panel = make("Frame", { Name = "AdvancedPanel", Size = UDim2.fromOffset(320, 200), Position = UDim2.fromOffset(40, 60), BackgroundColor3 = BG, BorderSizePixel = 1, BorderColor3 = Color3.fromRGB(60, 60, 70), ZIndex = 15 }, self.gui)
-    make("UICorner", { CornerRadius = UDim.new(0, 8) }, panel)
-    local title = make("TextLabel", { Size = UDim2.new(1, -30, 0, 22), Position = UDim2.fromOffset(8, 2), BackgroundTransparency = 1, Text = "Advanced", TextColor3 = FG, TextSize = 13, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 16 }, panel)
-    setFont(title, Enum.FontWeight.Bold)
-    local close = make("TextButton", { Size = UDim2.fromOffset(20, 18), Position = UDim2.new(1, -26, 0, 4), BackgroundColor3 = Color3.fromRGB(200, 48, 48), Text = "X", TextColor3 = FG, TextSize = 11, BorderSizePixel = 0, ZIndex = 16 }, panel)
-    close.Activated:Connect(function()
-        panel:Destroy()
-        self.advancedPanel = nil
-    end)
-    local function field(label, value, y)
-        make("TextLabel", { Size = UDim2.fromOffset(80, 24), Position = UDim2.fromOffset(8, y), BackgroundTransparency = 1, Text = label, TextColor3 = DIM, TextSize = 11, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 16 }, panel)
-        local box = make("TextBox", { Size = UDim2.new(1, -100, 0, 24), Position = UDim2.fromOffset(92, y), BackgroundColor3 = SURFACE, Text = value or "", TextColor3 = FG, TextSize = 11, ClearTextOnFocus = false, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 16 }, panel)
-        return box
+    local expanded = not advBox.Visible
+    advBox.Visible = expanded
+    panel.Size = expanded and UDim2.fromOffset(211, 330) or UDim2.fromOffset(211, 145)
+    if self.settingsRows then
+        self.settingsRows.Size = expanded and UDim2.new(1, -12, 0, 120) or UDim2.new(1, -12, 1, -28)
     end
-    local webhookBox = field("WEBHOOK", getgenv().HiddenChannel_Webhook, 30)
-    local wsBox = field("WEBSOCKET", getgenv()["HiddenChannel_WS"], 58)
-    local prefixBox = field("PREFIX", self.settings.prefix, 86)
-    local save = make("TextButton", { Size = UDim2.fromOffset(90, 24), Position = UDim2.fromOffset(8, 120), BackgroundColor3 = Color3.fromRGB(0, 120, 215), Text = "Save", TextColor3 = FG, TextSize = 12, BorderSizePixel = 0, ZIndex = 16 }, panel)
-    save.Activated:Connect(function()
-        self.settings.prefix = (prefixBox.Text ~= "" and prefixBox.Text) or "/"
-        getgenv()["HiddenChannelSettings"] = {
-            Webhook = webhookBox.Text ~= "" and webhookBox.Text or nil,
-            WebSocket = wsBox.Text ~= "" and wsBox.Text or nil,
-            Prefix = self.settings.prefix,
-        }
-        if webhookBox.Text ~= "" then
-            getgenv().HiddenChannel_Webhook = webhookBox.Text
-        end
-        if wsBox.Text ~= "" then
-            getgenv()["HiddenChannel_WS"] = wsBox.Text
-        end
-        self:saveSettings()
-        self:postMessage("System", "advanced settings saved", self.channel)
-        panel:Destroy()
-        self.advancedPanel = nil
-    end)
-    self.advancedPanel = panel
 end
-
 return CustomChat
 ]=],
     ["CORE/ui_assets.lua"] = [[
