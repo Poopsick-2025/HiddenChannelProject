@@ -104,8 +104,19 @@ end
 
 function Webhook:send(data)
     data = tostring(data)
-    local encoded = b64(data)
-    if not encoded then return nil, "no_base64" end
+    local encode = true
+    local s = getgenv()["HiddenChannelSettings"]
+    if type(s) == "table" and s.Encode == false then
+        encode = false
+    end
+    local encoded
+    if encode then
+        local raw = b64(data)
+        if not raw then return nil, "no_base64" end
+        encoded = "b:" .. raw
+    else
+        encoded = "r:" .. data
+    end
     self.seq = self.seq + 1
     local id = tostring(game:GetService("Players").LocalPlayer.UserId) .. "-" .. self.seq
     local crc = crc16(data)
@@ -176,13 +187,26 @@ function Webhook:_handle(content)
         buf = { total = tonumber(total), parts = {} }
         self.buffers[id] = buf
     end
+    if part:sub(1, 2) == "b:" then
+        part = "B" .. part:sub(3)
+    elseif part:sub(1, 2) == "r:" then
+        part = "R" .. part:sub(3)
+    end
     buf.parts[tonumber(idx) + 1] = part
     for i = 1, buf.total do
         if not buf.parts[i] then return end
     end
     local encoded = table.concat(buf.parts, "", 1, buf.total)
     self.buffers[id] = nil
-    local data = unb64(encoded)
+    local data
+    if encoded:sub(1, 1) == "R" then
+        data = encoded:sub(2)
+    else
+        if encoded:sub(1, 1) == "B" then
+            encoded = encoded:sub(2)
+        end
+        data = unb64(encoded)
+    end
     if not data or crc16(data) ~= tonumber(crc) then
         self.stats.errors = self.stats.errors + 1
         return

@@ -134,3 +134,18 @@ Settings persist in `getgenv()["HiddenChannel_Settings"]`.
 ## License
 
 MIT.
+## WEBHOOK protocol - READ THIS BEFORE USING
+
+The `WEBHOOK` transport posts data to a public webhook relay (webhook.site by default).
+The token shipped here is PUBLIC: anyone who finds it can read, post or delete those messages.
+
+**CHANGE THE WEBHOOK URL TO YOUR OWN TOKEN BEFORE ANY REAL USE.**
+
+- Do not send anything private, personal, illegal or harmful through it.
+- Do not use it for commercial purposes, harassment, spam or anything that violates
+  the platform's or Roblox's terms.
+- The author (Farhat / agent6660) and the contributors take NO responsibility for
+  what anyone does with this code or for any data leaks, bans or damage caused by it.
+- This project is a research/experiment toy: use it at your own risk, on your own accounts.
+
+If you do not agree with this, do not use the webhook transport.

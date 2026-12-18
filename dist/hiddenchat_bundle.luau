@@ -1630,8 +1630,19 @@ end
 
 function Webhook:send(data)
     data = tostring(data)
-    local encoded = b64(data)
-    if not encoded then return nil, "no_base64" end
+    local encode = true
+    local s = getgenv()["HiddenChannelSettings"]
+    if type(s) == "table" and s.Encode == false then
+        encode = false
+    end
+    local encoded
+    if encode then
+        local raw = b64(data)
+        if not raw then return nil, "no_base64" end
+        encoded = "b:" .. raw
+    else
+        encoded = "r:" .. data
+    end
     self.seq = self.seq + 1
     local id = tostring(game:GetService("Players").LocalPlayer.UserId) .. "-" .. self.seq
     local crc = crc16(data)
@@ -1702,13 +1713,26 @@ function Webhook:_handle(content)
         buf = { total = tonumber(total), parts = {} }
         self.buffers[id] = buf
     end
+    if part:sub(1, 2) == "b:" then
+        part = "B" .. part:sub(3)
+    elseif part:sub(1, 2) == "r:" then
+        part = "R" .. part:sub(3)
+    end
     buf.parts[tonumber(idx) + 1] = part
     for i = 1, buf.total do
         if not buf.parts[i] then return end
     end
     local encoded = table.concat(buf.parts, "", 1, buf.total)
     self.buffers[id] = nil
-    local data = unb64(encoded)
+    local data
+    if encoded:sub(1, 1) == "R" then
+        data = encoded:sub(2)
+    else
+        if encoded:sub(1, 1) == "B" then
+            encoded = encoded:sub(2)
+        end
+        data = unb64(encoded)
+    end
     if not data or crc16(data) ~= tonumber(crc) then
         self.stats.errors = self.stats.errors + 1
         return
@@ -3152,6 +3176,45 @@ local function make(class, props, parent)
     return inst
 end
 
+local function cleanText(s)
+    s = tostring(s)
+    local ok, len = pcall(utf8.len, s)
+    if ok and len then
+        return s
+    end
+    local res = {}
+    local i = 1
+    while i <= #s do
+        local b = string.byte(s, i)
+        local seq = 1
+        if b >= 0xF0 then
+            seq = 4
+        elseif b >= 0xE0 then
+            seq = 3
+        elseif b >= 0xC0 then
+            seq = 2
+        end
+        local chunkOk = true
+        if seq > 1 then
+            if i + seq - 1 > #s then
+                chunkOk = false
+            else
+                chunkOk = pcall(utf8.codepoint, s, i, i + seq - 1)
+            end
+        elseif b >= 0x80 then
+            chunkOk = false
+        end
+        if chunkOk then
+            res[#res + 1] = s:sub(i, i + seq - 1)
+            i = i + seq
+        else
+            res[#res + 1] = "?"
+            i = i + 1
+        end
+    end
+    return table.concat(res)
+end
+
 local function setFont(label, weight)
     local ok = pcall(function()
         label.FontFace = Font.new("rbxasset://fonts/families/BuilderSans.json", weight or Enum.FontWeight.Medium)
@@ -3179,6 +3242,7 @@ function CustomChat.new(opts)
         compact = saved.compact ~= false,
         images = saved.images ~= false,
         syncLogs = saved.syncLogs ~= false,
+        encode = saved.encode ~= false,
 
     }
     local stored = getgenv()["HiddenChannel_Log"]
@@ -3552,7 +3616,7 @@ function CustomChat:postMessage(sender, text, tabName, tag)
     }, frame)
     setFont(body, Enum.FontWeight.Medium)
     self.messages[tabName][#self.messages[tabName] + 1] = { sender = sender, text = text, frame = frame }
-    self.log[#self.log + 1] = { sender = tostring(sender), text = tostring(text), channel = tabName, ts = os.time() }
+    self.log[#self.log + 1] = { sender = cleanText(sender), text = cleanText(text), channel = tabName, ts = os.time() }
     if #self.log > 200 then table.remove(self.log, 1) end
     list.CanvasPosition = Vector2.new(0, list.AbsoluteCanvasSize.Y + 500)
     return frame
@@ -3761,6 +3825,27 @@ function CustomChat:sendNativeWhisper(targetName, msg)
     return true
 end
 
+function CustomChat:sendAnimChunks(text)
+    if not self.anim then
+        return
+    end
+    text = tostring(text)
+    if #text > 500 then
+        text = text:sub(1, 500)
+    end
+    local size = 100
+    local total = math.max(1, math.ceil(#text / size))
+    task.spawn(function()
+        for i = 1, total do
+            local part = text:sub((i - 1) * size + 1, i * size)
+            pcall(function()
+                self.anim:sendAsync(string.format("C%d/%d|%s", i, total, part))
+            end)
+            task.wait(0.3)
+        end
+    end)
+end
+
 function CustomChat:send(text)
     local name = Services.Players.LocalPlayer.Name
     self._lastActivity = os.clock()
@@ -3897,7 +3982,7 @@ function CustomChat:send(text)
         if self.ws then
             pcall(function() self.ws:send("M\0" .. name .. "\0" .. text) end)
         elseif self.anim then
-            pcall(function() self.anim:sendAsync(text) end)
+            self:sendAnimChunks(text)
         end
     else
         self:sendNative(text)
@@ -4283,6 +4368,23 @@ function CustomChat:bindChannels()
                     local sender = "Player"
                     pcall(function() sender = player and player.Name or "Player" end)
                     local payload = tostring(text)
+                    local ci, ct, cbody = payload:match("^C(%d+)/(%d+)|(.*)$")
+                    if ci then
+                        self._animBuf = self._animBuf or {}
+                        local buf = self._animBuf[sender]
+                        if not buf or buf.total ~= tonumber(ct) then
+                            buf = { total = tonumber(ct), parts = {} }
+                            self._animBuf[sender] = buf
+                        end
+                        buf.parts[tonumber(ci)] = cbody
+                        for i = 1, buf.total do
+                            if not buf.parts[i] then
+                                return
+                            end
+                        end
+                        payload = table.concat(buf.parts, "", 1, buf.total)
+                        self._animBuf[sender] = nil
+                    end
                     if payload:sub(1, 2) == "I|" then
                         self:onImage(sender .. string.char(0) .. payload:sub(3))
                     elseif payload:sub(1, 2) == "R|" then
@@ -4487,7 +4589,7 @@ function CustomChat:openSettings()
         self.advancedBox = nil
         return
     end
-    local panel = make("Frame", { Name = "CustomSettings", Size = UDim2.fromOffset(211, 145), Position = UDim2.new(0, 260, 0, 44), BackgroundColor3 = BG, BorderSizePixel = 1, BorderColor3 = Color3.fromRGB(60, 60, 70), ZIndex = 10 }, self.root)
+    local panel = make("Frame", { Name = "CustomSettings", Size = UDim2.fromOffset(211, 160), Position = UDim2.new(0, 260, 0, 44), BackgroundColor3 = BG, BorderSizePixel = 1, BorderColor3 = Color3.fromRGB(60, 60, 70), ZIndex = 10 }, self.root)
     make("UICorner", { CornerRadius = UDim.new(0, 8) }, panel)
     local drag = Instance.new("UIDragDetector")
     drag.Name = "Drag"
@@ -4500,7 +4602,8 @@ function CustomChat:openSettings()
     setFont(title, Enum.FontWeight.Bold)
     local close = make("TextButton", { Size = UDim2.fromOffset(20, 18), Position = UDim2.new(1, -24, 0, 3), BackgroundColor3 = SURFACE, Text = "X", TextColor3 = FG, TextSize = 11, BorderSizePixel = 0, ZIndex = 11 }, panel)
     close.Activated:Connect(function() panel:Destroy(); self.settingsPanel = nil; self.advancedBox = nil end)
-    local rows = make("Frame", { Name = "Rows", Size = UDim2.new(1, -12, 1, -28), Position = UDim2.fromOffset(6, 24), BackgroundTransparency = 1, ZIndex = 11 }, panel)
+    local rows = make("ScrollingFrame", { Name = "Rows", Size = UDim2.new(1, -12, 1, -28), Position = UDim2.fromOffset(6, 24), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 2, CanvasSize = UDim2.new(), ZIndex = 11 }, panel)
+    pcall(function() rows.AutomaticCanvasSize = Enum.AutomaticSize.Y end)
     make("UIListLayout", { Padding = UDim.new(0, 3) }, rows)
 
     local advBox = make("Frame", { Name = "AdvancedBox", Size = UDim2.new(1, -12, 0, 170), Position = UDim2.fromOffset(6, 148), BackgroundTransparency = 1, Visible = false, ZIndex = 11 }, panel)
@@ -4615,7 +4718,7 @@ function CustomChat:refreshSettings()
     setFont(status, Enum.FontWeight.Medium)
     make("UICorner", { CornerRadius = UDim.new(0, 5) }, status)
     status.Activated:Connect(function() self:cycleTransport() end)
-    for _, def in ipairs({ { key = "compact", label = "Compact" }, { key = "images", label = "Show Images" } }) do
+    for _, def in ipairs({ { key = "compact", label = "Compact" }, { key = "images", label = "Show Images" }, { key = "encode", label = "Toggle Encode" } }) do
         local on = self.settings[def.key] == true
         local item = make("TextButton", { Name = def.key, Size = UDim2.new(1, 0, 0, 26), BackgroundColor3 = on and Color3.fromRGB(40, 70, 50) or SURFACE, BorderSizePixel = 0, Text = (on and "[x] " or "[ ] ") .. def.label, TextColor3 = FG, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 12 }, rows)
         setFont(item, Enum.FontWeight.Medium)
@@ -4623,6 +4726,15 @@ function CustomChat:refreshSettings()
         item.Activated:Connect(function()
             self.settings[def.key] = not self.settings[def.key]
             self:saveSettings()
+            if def.key == "encode" then
+                local s = getgenv()["HiddenChannelSettings"]
+                if type(s) ~= "table" then
+                    s = {}
+                end
+                s.Encode = self.settings.encode
+                getgenv()["HiddenChannelSettings"] = s
+                self:postMessage("System", "encode = " .. tostring(self.settings.encode), self.channel)
+            end
             self:refreshSettings()
         end)
     end
@@ -4630,6 +4742,22 @@ function CustomChat:refreshSettings()
     setFont(advBtn, Enum.FontWeight.Medium)
     make("UICorner", { CornerRadius = UDim.new(0, 5) }, advBtn)
     advBtn.Activated:Connect(function() self:openAdvanced() end)
+    local copyLogs = make("TextButton", { Name = "CopyLogs", Size = UDim2.new(1, 0, 0, 26), BackgroundColor3 = SURFACE, BorderSizePixel = 0, Text = "Copy Logs (JSON)", TextColor3 = FG, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 12 }, rows)
+    setFont(copyLogs, Enum.FontWeight.Medium)
+    make("UICorner", { CornerRadius = UDim.new(0, 5) }, copyLogs)
+    copyLogs.Activated:Connect(function()
+        local ok, json = pcall(function()
+            local safe = {}
+            for i, e in ipairs(self.log) do
+                safe[i] = { sender = cleanText(e.sender), text = cleanText(e.text), channel = cleanText(e.channel), ts = e.ts }
+            end
+            return Services.HttpService:JSONEncode(safe)
+        end)
+        if ok and type(setclipboard) == "function" then
+            pcall(setclipboard, json)
+        end
+        self:postMessage("System", ok and ("logs copied (" .. #json .. " bytes)") or "log encode failed", self.channel)
+    end)
 end
 
 function CustomChat:openAdvanced()
@@ -4640,7 +4768,7 @@ function CustomChat:openAdvanced()
     end
     local expanded = not advBox.Visible
     advBox.Visible = expanded
-    panel.Size = expanded and UDim2.fromOffset(211, 330) or UDim2.fromOffset(211, 145)
+    panel.Size = expanded and UDim2.fromOffset(211, 340) or UDim2.fromOffset(211, 160)
     if self.settingsRows then
         self.settingsRows.Size = expanded and UDim2.new(1, -12, 0, 120) or UDim2.new(1, -12, 1, -28)
     end
